@@ -18,6 +18,7 @@ Está escrito para leerse por partes. Cada documento se sostiene solo y enlaza c
 | 10 | [Reestructuración por dominios](10-reestructuracion-por-dominios.md) | Los 6 dominios, qué es un módulo completo, los servicios comunes, la IA en cada dominio y las 6 fases (noviembre de 2026) |
 | 11 | [Plataforma de IA](11-plataforma-ia.md) | Evals continuos, trazas, guardas contra prompt injection, servidor MCP y RAG: la capa común debajo de los agentes |
 | 12 | [Fase 7 · Cerrar el ciclo y medir el valor](12-cerrar-el-ciclo-y-medir.md) | Que cada incidente deje aprendizaje, el valor se mida con números y la operación tenga SLOs (noviembre de 2026) |
+| 13 | [Fase 8 · Acceso por área y self-service](13-areas-y-self-service.md) | Perfiles por área con alcance por equipo (también en la IA y el MCP), catálogo de servicios y golden paths por PR para desarrolladores |
 
 Decisiones propuestas, registradas como ADR: [0006 Abstracción de proveedores](../adr/0006-abstraccion-de-proveedores.md) · [0007 Almacén de datos y recolectores](../adr/0007-almacen-de-datos-y-recolectores.md) · [0008 FOCUS como modelo de costos](../adr/0008-focus-como-modelo-de-costos.md).
 
