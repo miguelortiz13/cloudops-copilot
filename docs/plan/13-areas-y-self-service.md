@@ -56,17 +56,21 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | 8.4 | **Acceso temporal y solicitudes con aprobación** | Un acceso pedido vence solo y queda en la auditoría con quien lo pidió y quien lo aprobó |
 | 8.5 | **Avisos por área** | Cada área recibe sus avisos en su canal (hoy hay un solo webhook) |
 
-## Decisiones abiertas
+## Decisiones (29-nov-2026)
 
-- **Grupos de Entra ID** por área: ¿existen o se crean? Se necesita uno por perfil (y por equipo de desarrollo, o un atributo de equipo).
-- **Tag de equipo**: cuál identifica al dueño de un recurso (`Project`, `Team` u `Owner`). Debe ser obligatoria en *Plataforma → Ajustes → Gobierno* para que el alcance funcione.
-- **Repositorio de infraestructura** donde los golden paths abren sus PRs, y quién los revisa.
+| Tema | Decisión | Cómo se aplica |
+|---|---|---|
+| **Grupos de Entra ID** | Se crean, **uno por área y uno por equipo de desarrollo** | Con Terraform (`azuread_group`), como el resto de la identidad de la plataforma: un mapa `area → miembros` y otro `equipo → miembros`; cada grupo se asocia a su perfil y, los de equipo, a su alcance |
+| **Dueño de los recursos** | Tag **`Owner`** con el correo de quien crea el recurso, **obligatoria**, igual que las demás tags obligatorias en todo lo que se crea | `Owner` entra en *Plataforma → Ajustes → Gobierno → Tags obligatorias* (lo que falta sale como incumplimiento y en la ficha del recurso). Los golden paths la ponen solos con el correo de quien pide. El **alcance de un equipo** son los recursos cuyo `Owner` pertenece al grupo del equipo (más las suscripciones, cuentas y namespaces que se le asignen), sin una tag extra. Bloquear en la nube lo que se cree sin tags (Azure Policy con `deny`, SCP en AWS) se propone en `platform-governance`, no se aplica desde aquí |
+| **Módulos de los golden paths** | Los de **`terraform-modules-iac`** (GitHub de Miguel) | Cada golden path genera Terraform con esos módulos, en una versión fijada (`?ref=vX.Y.Z`), y lo propone como PR para revisión |
+
+Queda por definir **dónde se abren los PRs de los golden paths** (el repositorio de infraestructura de cada servicio, o uno común de infraestructura viva) y quién los revisa; se decide al empezar la 8.3.
 
 ## Avance
 
 | Entrega | Estado |
 |---|---|
-| 8.1 Perfiles por área y alcance por equipo | Pendiente (decisiones abiertas) |
+| 8.1 Perfiles por área y alcance por equipo | Pendiente (decisiones tomadas el 29-nov) |
 | 8.2 Catálogo de servicios y scorecards | Pendiente |
 | 8.3 Golden paths por PR con guardrails | Pendiente |
 | 8.4 Acceso temporal y solicitudes | Pendiente |
