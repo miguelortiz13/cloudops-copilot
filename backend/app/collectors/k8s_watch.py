@@ -180,6 +180,13 @@ def main() -> int:
     except Exception as exc:  # los chequeos no frenan la vigilancia de Kubernetes
         print(f"[chequeos] error: {type(exc).__name__}: {exc}", file=sys.stderr)
     try:
+        from app.collectors import vigia
+        url = os.getenv("NOTIFY_WEBHOOK_URL", "").strip()
+        if url and (r := vigia.revisar(url)):
+            print(f"[vigia] job diario: {r}")
+    except Exception as exc:  # el vigía no frena la vigilancia de Kubernetes
+        print(f"[vigia] error: {type(exc).__name__}: {exc}", file=sys.stderr)
+    try:
         enviados = ejecutar(credenciales)
     except Exception as exc:  # el job queda en error y la siguiente ejecución reintenta
         print(f"[k8s_watch] error: {type(exc).__name__}: {exc}", file=sys.stderr)

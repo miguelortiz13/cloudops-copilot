@@ -276,6 +276,8 @@ def main(argv: List[str] = None) -> int:
     ctx = construir_contexto()
     print(f"[recolector] {len(ctx.subscription_ids)} suscripcion(es): {', '.join(elegidos)}")
     estados = [ejecutar(n, RECOLECTORES[n], ctx) for n in elegidos]
+    from app.collectors import vigia
+    vigia.marcar("con errores" if "error" in estados else "ok")  # k8s-watch avisa si deja de correr
     return 1 if "error" in estados else 0
 
 

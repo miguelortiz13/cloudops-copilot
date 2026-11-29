@@ -146,13 +146,26 @@ module "storage" {
 # ---------------------------------------------------------------------------
 # Sin Log Analytics: los logs se consultan en vivo con
 # `az containerapp logs show`. Conectar un workspace es opcional y tiene costo.
+# Logs de consola de la API y los jobs. Sin esto no queda registro de ninguna ejecución (no se pudo investigar el
+# job que no corrió el 17-nov ni un fallo de costos). Tope diario de 0,1 GB y 30 días: entra en los 5 GB gratis al mes.
+resource "azurerm_log_analytics_workspace" "logs" {
+  name                = "log-${local.base}"
+  resource_group_name = module.rg.name
+  location            = module.rg.location
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.1
+  tags                = local.tags
+}
+
 module "cae" {
   source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-environment?ref=v0.3.0"
 
-  name                = "cae-${local.base}"
-  resource_group_name = module.rg.name
-  location            = module.rg.location
-  tags                = local.tags
+  name                       = "cae-${local.base}"
+  resource_group_name        = module.rg.name
+  location                   = module.rg.location
+  tags                       = local.tags
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
 
   storages            = { (local.data_share) = { account_name = module.storage.name, share_name = local.data_share } }
   storage_access_keys = { (local.data_share) = module.storage.primary_access_key }
