@@ -8,6 +8,7 @@ La plataforma avisa sola en un canal de Discord, Slack o Teams y envía un repor
 |---|---|---|
 | `finding.opened` | Un hallazgo de severidad alta o crítica se detecta, se reabre o vence su aceptación, y sigue abierto | No: solo existe en la transición |
 | `collector.failed` | Las dos últimas ejecuciones de un recolector fallaron | Cada día mientras siga caído (es un recordatorio) |
+| `job_atrasado` | El job diario no corrió en más de 26 h ([`app/collectors/vigia.py`](../../backend/app/collectors/vigia.py)): lo revisa `k8s-watch` cada 10 minutos con la marca que deja el job al terminar. Cubre lo que `collector.failed` no ve: un job que ni arranca no corre su paso de avisos | No: un aviso por atraso y uno cuando vuelve a correr |
 | `resource.unmanaged_created` | Apareció un recurso que ningún estado de Terraform contiene y que creó una persona según Activity Log o CloudTrail; el aviso dice quién | No: solo cuenta lo aparecido desde el último aviso |
 | `cost.anomaly` | En los últimos 3 días completos, una cuenta gastó más que la media de los 14 días previos + 3 desviaciones, o más del doble; mínimo 0,50 USD | No: clave `anomalia:{cuenta}:{día}` |
 | `budget.threshold` | El gasto del mes de una nube llega al 80 % o al 100 % de su presupuesto (*Plataforma → Ajustes → Costos*; `MONTHLY_BUDGETS_USD` es el valor inicial), o desde el día 8 el pronóstico lineal lo supera | No: clave `presupuesto:{nube}:{mes}:{nivel}` |
