@@ -222,10 +222,11 @@ def _sin_indice() -> Dict[str, Any]:
     return _cache["sin_indice"]
 
 
-def buscar(consulta: str, tipo: Optional[str] = None, k: int = 5, embeber: Optional[Embebedor] = None) -> Dict[str, Any]:
-    """Los `k` fragmentos más útiles. `embeber`: None usa el modelo configurado; False, solo palabras."""
+def buscar(consulta: str, tipo: Optional[str] = None, k: int = 5, embeber: Optional[Embebedor] = None,
+           tipos: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Los `k` fragmentos más útiles. `embeber`: None usa el modelo configurado; False, solo palabras. `tipos`: los permitidos."""
     indice = cargar() or _sin_indice()
-    chunks = [c for c in indice["chunks"] if not tipo or c["tipo"] == tipo]
+    chunks = [c for c in indice["chunks"] if (not tipo or c["tipo"] == tipo) and (tipos is None or c["tipo"] in tipos)]
     if not chunks or not consulta.strip():
         return {"modo": "vacío", "resultados": []}
     rankings = []

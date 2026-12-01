@@ -8,9 +8,11 @@ las listas viajan acotadas: `muestra`, `total`, `truncado`.
 """
 
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from app.ai.agente import Herramienta
+from app.core import acceso as acceso_
 from app.readmodel import service
 from app.services import k8s_chat, k8s_fleet
 
@@ -32,10 +34,10 @@ CAMPOS_RECURSO = ("name", "provider", "account", "type", "region", "group", "cos
 
 def buscar_recursos(texto: Optional[str] = None, nube: Optional[str] = None, tipo: Optional[str] = None,
                     cuenta: Optional[str] = None, en_terraform: Optional[bool] = None,
-                    creado_por: Optional[str] = None, limite: int = MUESTRA) -> Dict[str, Any]:
+                    creado_por: Optional[str] = None, limite: int = MUESTRA, *, alcance=None) -> Dict[str, Any]:
     datos = service.inventario_multinube()
     items = [{k: r.get(k) for k in CAMPOS_RECURSO} for r in datos["resources"]
-             if (_contiene(r["name"], texto) or _contiene(r["uid"], texto))
+             if (alcance is None or alcance.recurso(r)) and (_contiene(r["name"], texto) or _contiene(r["uid"], texto))
              and (not nube or r["provider"] == nube)
              and (_contiene(r["type"], tipo) or _contiene(r.get("native_type"), tipo))
              and _contiene(r.get("account"), cuenta)
@@ -47,10 +49,10 @@ def buscar_recursos(texto: Optional[str] = None, nube: Optional[str] = None, tip
             "nota": "in_iac: true en Terraform, false fuera, null sin estados para saberlo."}
 
 
-def recursos_nuevos(dias: int = 7, solo_fuera_de_terraform: bool = False, limite: int = MUESTRA) -> Dict[str, Any]:
+def recursos_nuevos(dias: int = 7, solo_fuera_de_terraform: bool = False, limite: int = MUESTRA, *, alcance=None) -> Dict[str, Any]:
     desde = datetime.now(timezone.utc) - timedelta(days=max(1, min(int(dias), 90)))
     items = [{k: r.get(k) for k in CAMPOS_RECURSO} for r in service.inventario_multinube()["resources"]
-             if r.get("first_seen") and datetime.fromisoformat(r["first_seen"]) >= desde
+             if (alcance is None or alcance.recurso(r)) and r.get("first_seen") and datetime.fromisoformat(r["first_seen"]) >= desde
              and (not solo_fuera_de_terraform or r.get("in_iac") is False)]
     items.sort(key=lambda r: r["first_seen"], reverse=True)
     return {**_acotar(items, limite), "desde": desde.date().isoformat(), "enlace": "#/activos/inventario",
@@ -58,8 +60,8 @@ def recursos_nuevos(dias: int = 7, solo_fuera_de_terraform: bool = False, limite
 
 
 def hallazgos(severidad: Optional[str] = None, estado: str = "activos", nube: Optional[str] = None,
-              texto: Optional[str] = None, limite: int = MUESTRA) -> Dict[str, Any]:
-    todos = service.hallazgos()["items"]
+              texto: Optional[str] = None, limite: int = MUESTRA, *, alcance=None) -> Dict[str, Any]:
+    todos = service.hallazgos_de(alcance)["items"]
     elegidos = [h for h in todos
                 if (estado == "todos" or (h["status"] != "resuelto" if estado == "activos" else h["status"] == estado))
                 and (not severidad or h["severity"] == severidad)
@@ -129,7 +131,29 @@ def enfocar(foto: Dict[str, Any], d: Dict[str, Any], namespace: Optional[str], o
             "cargas_degradadas": _acotar(cargas, MAX_INCIDENCIAS), "eventos": _acotar(eventos, MAX_EVENTOS)}
 
 
-def para_asistente(credenciales) -> List[Herramienta]:
+# Dominio de cada herramienta: un perfil usa solo las de los dominios que ve (fase 8.1). None = cualquiera.
+DOMINIO = {"buscar_recursos": "activos", "recursos_nuevos": "activos", "servicios": "activos", "clusters_kubernetes": "activos",
+           "estado_cluster": "activos", "cambios_recientes": "activos", "hallazgos": "riesgo", "cumplimiento": "riesgo",
+           "costos": "costos", "incidentes": "operacion", "incidente": "operacion", "buscar_conocimiento": None}
+# Las que saben filtrar por el alcance de un equipo. Las demás no existen para quien solo tiene equipo.
+CON_ALCANCE = {"buscar_recursos", "recursos_nuevos", "servicios", "hallazgos", "incidentes", "incidente"}
+DOMINIO_DE_CONOCIMIENTO = {"runbook": None, "guia": None, "control": "riesgo", "excepcion": "riesgo", "incidente": "operacion"}
+
+
+def para_asistente(credenciales, acceso: acceso_.Acceso = acceso_.TODO) -> List[Herramienta]:
+    """Las herramientas que le tocan a `acceso`, con el alcance ya aplicado (el modelo no puede pasarlo ni quitarlo)."""
+    salida = []
+    for h in _todas(credenciales, [t for t, d in DOMINIO_DE_CONOCIMIENTO.items() if d is None or acceso.ve(d)]):
+        dominio = DOMINIO[h.nombre]
+        if dominio is None or acceso.ve(dominio):
+            salida.append(h)
+        elif acceso.alcance is not None and h.nombre in CON_ALCANCE:
+            h.funcion = partial(h.funcion, alcance=acceso.alcance)
+            salida.append(h)
+    return salida
+
+
+def _todas(credenciales, tipos_de_conocimiento: List[str]) -> List[Herramienta]:
     """Herramientas del chat del panel. `credenciales`: las del API, para leer las fotos de Kubernetes."""
 
     def clusters_kubernetes() -> Dict[str, Any]:
@@ -187,21 +211,21 @@ def para_asistente(credenciales) -> List[Herramienta]:
                         "inicio de la alerta: un cambio minutos antes es el primer sospechoso."}
 
     def incidentes(estado: Optional[str] = None, severidad: Optional[str] = None, cluster: Optional[str] = None,
-                   dias: int = 30, limite: int = MUESTRA) -> Dict[str, Any]:
+                   dias: int = 30, limite: int = MUESTRA, *, alcance=None) -> Dict[str, Any]:
         from app.routers import incidents  # shortcut: reusa la ruta del panel; mover a un servicio si crece
 
-        r = incidents.listar(estado=estado, severidad=severidad, cluster=cluster, dias=max(1, min(int(dias), 365)), agrupados=False)
+        r = incidents.buscar(estado, severidad, cluster, max(1, min(int(dias), 365)), alcance=alcance)
         if not r["configured"]:
             return {"error": "Sin base de datos no hay incidentes."}
         return {**_acotar(r["items"], limite), "enlace": "#/operacion/incidentes"}
 
-    def incidente(id: int) -> Dict[str, Any]:
+    def incidente(id: int, *, alcance=None) -> Dict[str, Any]:
         from fastapi import HTTPException
 
         from app.routers import incidents
 
         try:
-            d = incidents.detalle(int(id))
+            d = incidents.detalle(int(id), alcance)
         except HTTPException as exc:
             return {"error": exc.detail}
         return {**{k: v for k, v in d.items() if k != "alert_list"}, "alertas": d["alert_list"][:10],
@@ -210,16 +234,18 @@ def para_asistente(credenciales) -> List[Herramienta]:
     def buscar_conocimiento(consulta: str, tipo: Optional[str] = None, limite: int = 5) -> Dict[str, Any]:
         from app.ai import conocimiento
 
-        r = conocimiento.buscar(consulta, tipo, max(1, min(int(limite), 8)))
+        if tipo and tipo not in tipos_de_conocimiento:
+            return {"error": f"Tu perfil no incluye {tipo}."}
+        r = conocimiento.buscar(consulta, tipo, max(1, min(int(limite), 8)), tipos=tipos_de_conocimiento)
         return {**r, "nota": "Cita cada dato con su fuente: el enlace del panel si lo trae, o la fuente (runbook o guía)."}
 
-    def servicios(nombre: Optional[str] = None) -> Dict[str, Any]:
+    def servicios(nombre: Optional[str] = None, *, alcance=None) -> Dict[str, Any]:
         from app.dominios.activos import catalogo
 
         todos = [{**{k: x[k] for k in ("slug", "name", "owner", "score", "cost_30d", "findings", "incidents_open", "slo", "resources_total")},
                   "faltan": [f"{c['label']}: {c['detail']}" for c in x["checks"] if c["ok"] is False],
                   "enlace": f"#/activos/servicios/{x['slug']}"}
-                 for x in catalogo.listar()["items"] if _contiene(x["name"], nombre) or _contiene(x["slug"], nombre)]
+                 for x in catalogo.listar(alcance)["items"] if _contiene(x["name"], nombre) or _contiene(x["slug"], nombre)]
         return {**_acotar(todos, MUESTRA), "enlace": "#/activos/servicios"}
 
     texto = {"type": "string"}
@@ -296,7 +322,7 @@ def para_asistente(credenciales) -> List[Herramienta]:
                     "consulta con los términos del problema (alerta, motivo, mensaje de error, servicio).",
                     {"type": "object", "properties": {
                         "consulta": {**texto, "description": "Qué buscar, por ejemplo 'CrashLoopBackOff connection refused redis'"},
-                        "tipo": {"type": "string", "enum": ["runbook", "guia", "control", "incidente", "excepcion"]},
+                        "tipo": {"type": "string", "enum": tipos_de_conocimiento},
                         "limite": {"type": "integer"}}, "required": ["consulta"]},
                     buscar_conocimiento),
     ]

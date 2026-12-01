@@ -32,9 +32,9 @@ def _iso(m) -> Optional[str]:
 
 
 def recursos(q: str = "", nube: str = "", cuenta: str = "", tipo: str = "", en_terraform: Optional[bool] = None,
-             pagina: int = 1, por_pagina: int = 50) -> Dict[str, Any]:
-    """La lista multinube, desde la caché del inventario (no despierta la base)."""
-    todos = service.inventario_multinube().get("resources", [])
+             pagina: int = 1, por_pagina: int = 50, alcance=None) -> Dict[str, Any]:
+    """La lista multinube, desde la caché del inventario (no despierta la base); con `alcance`, solo lo del equipo."""
+    todos = [r for r in service.inventario_multinube().get("resources", []) if alcance is None or alcance.recurso(r)]
     q = q.strip().lower()
     filtrados = [r for r in todos
                  if (not q or q in r["name"].lower() or q in (r.get("type") or "").lower() or q in (r.get("created_by") or "").lower())
@@ -46,7 +46,9 @@ def recursos(q: str = "", nube: str = "", cuenta: str = "", tipo: str = "", en_t
             "providers": sorted({r["provider"] for r in todos})}
 
 
-def ficha(uid: str) -> Dict[str, Any]:
+def ficha(uid: str, alcance=None) -> Dict[str, Any]:
+    if alcance is not None and uid not in service.uids_visibles(alcance):
+        raise NoExiste(uid)  # 404 y no 403: no confirma que exista
     with db.session_scope() as s:
         r = s.get(Resource, uid)
         if r is None:
@@ -94,7 +96,8 @@ def ficha(uid: str) -> Dict[str, Any]:
                 q = q.where(Incident.title.contains(r.name))
             incidentes = [{"id": i.id, "title": i.title, "severity": i.severity, "status": i.status,
                            "opened_at": _iso(i.opened_at), "resolved_at": _iso(i.resolved_at)}
-                          for i in s.scalars(q.order_by(Incident.opened_at.desc()).limit(10))]
+                          for i in s.scalars(q.order_by(Incident.opened_at.desc()).limit(10))
+                          if alcance is None or alcance.incidente(i)]
 
         etiquetas = {str(k): str(v) for k, v in (r.tags or {}).items()}
         presentes = {k.lower() for k in etiquetas}
@@ -129,13 +132,13 @@ SISTEMA = (
 )
 
 
-def explicar(uid: str, usuario: str) -> str:
+def explicar(uid: str, usuario: str, alcance=None) -> str:
     """Explicación del recurso por el modelo. Lanza NoExiste, LLMError o LimiteExcedido."""
     import json
 
     from app import llm
 
-    f = ficha(uid)
+    f = ficha(uid, alcance)
     resumen = {k: f[k] for k in ("name", "provider", "type", "region", "group", "tags", "missing_tags", "in_iac", "created_by",
                                  "first_seen", "deleted_at", "classification", "cluster")}
     resumen["cost"] = {k: f["cost"][k] for k in ("total_30d", "currency", "by_service")}

@@ -19,7 +19,7 @@ def pendientes(usuario: Usuario = requiere("lector")):
     """Lo que espera a quien consulta, por urgencia y con el porqué."""
     if not db.is_configured():
         return {"configured": False, "items": []}
-    return {"configured": True, "actor": usuario.actor, "items": servicio.pendientes(usuario.actor)}
+    return {"configured": True, "actor": usuario.actor, "items": servicio.pendientes_de(usuario)}
 
 
 @router.post("/api/inicio/pendientes/priorizar")
@@ -29,7 +29,7 @@ def priorizar(usuario: Usuario = requiere("lector")):
         raise HTTPException(status_code=503, detail="Sin base de datos no hay pendientes.")
     if not llm.disponible():
         raise HTTPException(status_code=503, detail="No hay un modelo de lenguaje configurado.")
-    items = servicio.pendientes(usuario.actor)
+    items = servicio.pendientes_de(usuario)
     if not items:
         return {"text": "No tienes pendientes: nada que priorizar.", "items": 0, "cached": False}
     try:
@@ -61,4 +61,4 @@ def cambios(desde: Optional[datetime] = Query(default=None, description="Última
         desde = ahora - timedelta(days=30)  # una visita muy vieja no recorre todo el historial
     if desde > ahora:
         raise HTTPException(status_code=400, detail="`desde` no puede estar en el futuro.")
-    return {"configured": True, **servicio.cambios(desde)}
+    return {"configured": True, **servicio.cambios_de(usuario.acceso, desde)}

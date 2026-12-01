@@ -19,6 +19,7 @@ from app.ai.incidentes import ABIERTOS
 from app.ai import guardas
 from app.core import ajustes, config
 from app.db import engine as db
+from app.readmodel import service
 from app.db.models import ControlException, CostEvent, Finding, Incident, IncidentAction, Resource, Rule
 
 URGENCIA = {"critica": 3, "alta": 2, "media": 1}
@@ -37,12 +38,32 @@ def _yo(valor: Optional[str], actor: str) -> bool:
     return bool(valor) and valor.strip().lower() == actor.strip().lower()
 
 
+DOMINIO = {"incidente": "operacion", "marcar": "operacion", "ruido": "operacion", "accion": "operacion", "silencio": "operacion",
+           "hallazgo": "riesgo", "costo": "costos", "excepcion": "riesgo"}
+
+
+def pendientes_de(usuario) -> List[Dict[str, Any]]:
+    """Los pendientes de los dominios que ve su perfil; de un equipo, solo incidentes y hallazgos dentro de su alcance."""
+    a = usuario.acceso
+    items = pendientes(usuario.actor)
+    if a.completo:
+        return items
+    incidentes, uids = set(), set()
+    if a.alcance is not None:
+        with db.session_scope() as s:
+            incidentes = {i.id for i in s.scalars(select(Incident).where(Incident.status.in_(ABIERTOS))) if a.alcance.incidente(i)}
+        uids = service.uids_visibles(a.alcance)
+    return [i for i in items if a.ve(DOMINIO[i["type"]])
+            or (i["type"] == "incidente" and int(i["link"].rsplit("/", 1)[-1]) in incidentes)
+            or (i["type"] == "hallazgo" and (i.get("uid") or "").split("/securityrules/")[0] in uids)]
+
+
 def pendientes(actor: str, ahora: Optional[datetime] = None) -> List[Dict[str, Any]]:
     ahora = ahora or datetime.now(timezone.utc)
     hoy, items = ahora.date(), []
 
-    def agregar(tipo, titulo, porque, urgencia, enlace, cuando=None, detalle=None):
-        items.append({"type": tipo, "title": titulo, "why": porque, "urgency": urgencia, "link": enlace,
+    def agregar(tipo, titulo, porque, urgencia, enlace, cuando=None, detalle=None, uid=None):
+        items.append({**({"uid": uid} if uid else {}), "type": tipo, "title": titulo, "why": porque, "urgency": urgencia, "link": enlace,
                       "when": cuando.isoformat() if cuando else None, "detail": (detalle or "")[:400] or None})
 
     with db.session_scope() as s:
@@ -63,15 +84,15 @@ def pendientes(actor: str, ahora: Optional[datetime] = None) -> List[Dict[str, A
             if f.status == "aceptado" and f.accepted_until and f.accepted_until - hoy <= PRONTO:
                 vence = (f.accepted_until - hoy).days
                 agregar("hallazgo", titulo, "Riesgo aceptado vencido" if vence < 0 else f"Riesgo aceptado: vence en {vence} día(s)",
-                        2 if vence <= 3 else 1, "#/riesgo/hallazgos", detalle=remediacion)
+                        2 if vence <= 3 else 1, "#/riesgo/hallazgos", detalle=remediacion, uid=f.resource_uid)
             elif f.status in ("abierto", "asumido") and _yo(f.owner, actor):
                 atrasado = f.due_date is not None and f.due_date < hoy
                 agregar("hallazgo", titulo, f"Asignado a ti · vencido el {f.due_date.isoformat()}" if atrasado else
                         f"Asignado a ti{f' · vence el {f.due_date.isoformat()}' if f.due_date else ''}",
-                        min(3, URGENCIA.get(f.severity, 1) + atrasado), "#/riesgo/hallazgos", detalle=remediacion)
+                        min(3, URGENCIA.get(f.severity, 1) + atrasado), "#/riesgo/hallazgos", detalle=remediacion, uid=f.resource_uid)
             elif f.status == "abierto" and not f.owner and _yo(_dueno(tags), actor):
                 agregar("hallazgo", titulo, "Sin responsable; el recurso tiene tu correo en la tag Owner",
-                        URGENCIA.get(f.severity, 1), "#/riesgo/hallazgos", detalle=remediacion)
+                        URGENCIA.get(f.severity, 1), "#/riesgo/hallazgos", detalle=remediacion, uid=f.resource_uid)
 
         for e in s.scalars(select(CostEvent).where(CostEvent.status.in_(("abierto", "reconocido")))):
             if _yo(e.assignee, actor) or not e.assignee:
@@ -168,6 +189,15 @@ def _cerrar_el_ciclo(s, actor: str, ahora: datetime, agregar) -> None:
                           .where(IncidentAction.done_at.is_(None))):
         if _yo(a.owner, actor) or (not a.owner and (not i.assignee or _yo(i.assignee, actor))):
             agregar("accion", a.text, f"Acción de seguimiento del incidente #{i.id}", 1, f"#/operacion/incidentes/{i.id}", a.created_at)
+
+
+def cambios_de(acceso, desde: datetime) -> Dict[str, Any]:
+    """Los bloques de los dominios que no ve su perfil van en cero."""
+    c = cambios(desde)
+    for bloque, dominio in (("incidents", "operacion"), ("findings", "riesgo"), ("resources", "activos"), ("cost_alerts", "costos")):
+        if not acceso.ve(dominio):
+            c[bloque] = {k: [] if isinstance(v, list) else 0 for k, v in c[bloque].items()}
+    return c
 
 
 def cambios(desde: datetime) -> Dict[str, Any]:

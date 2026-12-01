@@ -22,6 +22,7 @@ from app.reports.pdf import GRIS, Pdf
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre")
 SEVERIDADES = ("critica", "alta", "media", "baja")
+DOMINIO = {"costos": "costos", "seguridad": "riesgo", "inventario": "activos", "incidentes": "operacion", "plataforma": "plataforma"}
 TOP = 5
 BLOQUES = ("costos", "seguridad", "inventario", "incidentes", "plataforma")
 TITULOS = {"costos": "Costos", "seguridad": "Seguridad", "inventario": "Inventario", "incidentes": "Incidentes",

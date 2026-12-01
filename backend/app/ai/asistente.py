@@ -9,6 +9,7 @@ como pista de enfoque, no como límite.
 from typing import Any, Dict, Optional
 
 from app.ai import agente, herramientas
+from app.core import acceso as acceso_
 from app.core import config
 
 ENFOQUE = {"inventory": "inventario y gobernanza", "finops": "costos", "secops": "seguridad y cumplimiento",
@@ -33,7 +34,8 @@ def sistema(agent_type: Optional[str]) -> str:
     )
 
 
-def responder(pregunta: str, agent_type: Optional[str], credenciales, usuario: Optional[str] = None) -> Dict[str, Any]:
-    r = agente.responder(sistema(agent_type), pregunta, herramientas.para_asistente(credenciales), uso="asistente.chat",
+def responder(pregunta: str, agent_type: Optional[str], credenciales, usuario: Optional[str] = None,
+              acceso: acceso_.Acceso = acceso_.TODO) -> Dict[str, Any]:
+    r = agente.responder(sistema(agent_type), pregunta, herramientas.para_asistente(credenciales, acceso), uso="asistente.chat",
                          usuario=usuario)
     return {"answer": r["answer"], "tools": r["tools"]}

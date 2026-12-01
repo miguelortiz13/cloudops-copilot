@@ -73,6 +73,24 @@ def inventario_multinube() -> Dict[str, Any]:
     return _leer("inventory_report", {}, inventario.reporte)
 
 
+def uids_visibles(alcance) -> set:
+    """Los recursos del inventario que ve un equipo."""
+    return {r["uid"] for r in inventario_multinube().get("resources", []) if alcance.recurso(r)}
+
+
+def hallazgos_de(alcance) -> Dict[str, Any]:
+    """Los hallazgos de los recursos de un equipo (una regla de NSG es del NSG). None = todos."""
+    datos = hallazgos()
+    if alcance is None:
+        return datos
+    uids = uids_visibles(alcance)
+    items = [h for h in datos["items"] if h["resource_uid"].split("/securityrules/")[0] in uids]
+    conteo: Dict[str, int] = {}
+    for h in items:
+        conteo[h["status"]] = conteo.get(h["status"], 0) + 1
+    return {**datos, "items": items, "by_status": conteo}
+
+
 def cumplimiento() -> Dict[str, Any]:
     return _leer("compliance", {}, vistas_cumplimiento.cumplimiento)
 
