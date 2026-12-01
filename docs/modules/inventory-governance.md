@@ -72,3 +72,25 @@ Cada consulta del resumen registra un punto diario en `DATA_DIR/kpi_history` (JS
 ## Configuración relevante
 
 `MANDATORY_TAGS`, `INVENTORY_CACHE_TTL_SECONDS`, `AZURE_ALLOWED_SUBSCRIPTIONS`, `DATA_DIR`. Ver [configuration.md](../configuration.md).
+
+## Catálogo de servicios
+
+*Activos → Servicios* (fase 8.2 del [plan 13](../plan/13-areas-y-self-service.md), [`app/dominios/activos/catalogo.py`](../../backend/app/dominios/activos/catalogo.py)): cada servicio con su dueño, repositorio, runbook, gasto de 30 días, hallazgos, incidentes y SLO en una ficha, y un puntaje de madurez.
+
+Un servicio reconoce lo suyo por al menos una vía: la tag `Project` de los recursos de nube (sin distinguir mayúsculas), su clúster y namespace de Kubernetes, o la URL de su chequeo HTTP. La lista propone los proyectos y namespaces que existen y no tienen servicio.
+
+| Control | Cumple si |
+|---|---|
+| Tiene dueño · Repositorio · Runbook | El dato está cargado |
+| Recursos en Terraform | 90 % o más de los recursos de nube con dato de Terraform |
+| Tags obligatorias completas | Todos los recursos de nube (*Plataforma → Ajustes → Gobierno*) |
+| Sin hallazgos críticos ni altos | Ninguno abierto o asumido; los aceptados no cuentan |
+| Con SLO y en objetivo | Su URL tiene chequeo HTTP y está en objetivo |
+| Sin incidentes críticos abiertos | En su namespace o en su chequeo |
+
+El puntaje es lo que cumple sobre lo que le aplica: un control sin dato (por ejemplo, Terraform en un servicio que solo está en Kubernetes) no suma ni resta. Un recurso que coincide con dos servicios cuenta en los dos. Crear, editar y quitar es del Operador y queda auditado; quitar un servicio no toca ningún recurso. El chat y el MCP lo consultan con la herramienta `servicios`.
+
+| Método | Ruta |
+|---|---|
+| `GET` | `/api/activos/servicios` · `/api/activos/servicios/{slug}` |
+| `POST`, `PUT`, `DELETE` | `/api/activos/servicios[/{slug}]` (**Operador**) |

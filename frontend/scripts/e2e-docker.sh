@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION=$(node -p "require('./node_modules/@playwright/test/package.json').version")
+VERSION=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
 IMAGEN="mcr.microsoft.com/playwright:v${VERSION}-noble"
 
 # Corre como root (el volumen de node_modules es de root) y al terminar

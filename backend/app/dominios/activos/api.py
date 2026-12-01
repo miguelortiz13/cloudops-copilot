@@ -6,9 +6,10 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app import llm
+from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.db import engine as db
-from app.dominios.activos import servicio
+from app.dominios.activos import catalogo, servicio
 from app.llm.limits import exigir_cupo
 
 router = APIRouter(tags=["activos"])
@@ -69,3 +70,75 @@ def drift_terraform():
     """Recursos borrados fuera de Terraform y tags cambiadas a mano (Azure), de la última recolección."""
     from app.dominios.activos import drift
     return drift.leer()
+
+
+# ---------------------------------------------------------------- catálogo de servicios (fase 8.2, plan 13)
+
+class DatosServicio(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    owner: Optional[str] = Field(default=None, max_length=200)
+    repo_url: Optional[str] = Field(default=None, max_length=300)
+    runbook_url: Optional[str] = Field(default=None, max_length=300)
+    check_url: Optional[str] = Field(default=None, max_length=300)
+    project: Optional[str] = Field(default=None, max_length=120)
+    cluster: Optional[str] = Field(default=None, max_length=100)
+    namespace: Optional[str] = Field(default=None, max_length=100)
+
+
+def _con_base():
+    if not db.is_configured():
+        raise HTTPException(status_code=503, detail="Sin base de datos: el catálogo se guarda allí.")
+
+
+@router.get("/api/activos/servicios")
+def servicios():
+    """Los servicios del catálogo con su puntaje, y los proyectos y namespaces que todavía no tienen servicio."""
+    _con_base()
+    return catalogo.listar()
+
+
+@router.get("/api/activos/servicios/{slug}")
+def servicio_detalle(slug: str):
+    """Ficha del servicio: puntaje por control, recursos, gasto, hallazgos, incidentes y SLO."""
+    _con_base()
+    try:
+        return catalogo.detalle(slug)
+    except catalogo.NoExiste:
+        raise HTTPException(status_code=404, detail="No existe ese servicio.")
+
+
+@router.post("/api/activos/servicios", status_code=201)
+def crear_servicio(body: DatosServicio, usuario: Usuario = requiere("operador")):
+    _con_base()
+    try:
+        slug = catalogo.guardar(body.model_dump(), usuario.actor)
+    except catalogo.ServicioInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    auditar(usuario, "servicio.crear", objetivo=slug)
+    return catalogo.detalle(slug)
+
+
+@router.put("/api/activos/servicios/{slug}")
+def cambiar_servicio(slug: str, body: DatosServicio, usuario: Usuario = requiere("operador")):
+    _con_base()
+    try:
+        catalogo.guardar(body.model_dump(), usuario.actor, slug)
+    except catalogo.NoExiste:
+        raise HTTPException(status_code=404, detail="No existe ese servicio.")
+    except catalogo.ServicioInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    auditar(usuario, "servicio.cambiar", objetivo=slug, detalle=body.model_dump(exclude_none=True))
+    return catalogo.detalle(slug)
+
+
+@router.delete("/api/activos/servicios/{slug}")
+def borrar_servicio(slug: str, usuario: Usuario = requiere("operador")):
+    """Quita el servicio del catálogo (no toca ningún recurso)."""
+    _con_base()
+    try:
+        catalogo.borrar(slug)
+    except catalogo.NoExiste:
+        raise HTTPException(status_code=404, detail="No existe ese servicio.")
+    auditar(usuario, "servicio.borrar", objetivo=slug)
+    return {"deleted": slug}

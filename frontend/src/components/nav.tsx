@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Role } from '../lib/types';
 import {
-  Activity, BellOff, Gauge, BellRing, Boxes, GitCompareArrows, Layers, Megaphone, CircleDollarSign, ClipboardCheck, Container, FileCode2, FileSpreadsheet, History, LayoutGrid,
+  Activity, BellOff, Blocks, Gauge, BellRing, Boxes, GitCompareArrows, Layers, Megaphone, CircleDollarSign, ClipboardCheck, Container, FileCode2, FileSpreadsheet, History, LayoutGrid,
   Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
 } from 'lucide-react';
 
@@ -18,6 +18,7 @@ export const NAV: { group: string; id: string; items: { id: string; label: strin
   {
     group: 'Activos', id: 'activos',
     items: [
+      { id: 'activos/servicios', label: 'Servicios', icon: <Blocks size={16} /> },
       { id: 'activos/recursos', label: 'Recursos', icon: <Layers size={16} /> },
       { id: 'activos/inventario', label: 'Inventario Azure', icon: <Boxes size={16} /> },
       { id: 'activos/iac', label: 'IaC y Terraform', icon: <FileCode2 size={16} /> },
