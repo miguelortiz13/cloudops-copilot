@@ -42,12 +42,18 @@ def _cuentas_del_filtro(accounts: Optional[str]) -> Optional[List[str]]:
 
 
 @router.get("/api/accounts")
-def accounts():
-    """Cuentas de todas las nubes para el filtro del panel (precalculado)."""
+def accounts(usuario: Usuario = requiere("lector")):
+    """Cuentas de todas las nubes para el filtro del panel (precalculado); un equipo, solo las que tienen algo suyo."""
     if not db.is_configured():
         return {"configured": False, "providers": [], "accounts": []}
     try:
-        return service.cuentas()
+        todas = service.cuentas()
+        if usuario.alcance is None:
+            return todas
+        suyas = {r["account_uid"] for r in service.inventario_multinube()["resources"] if usuario.alcance.recurso(r)}
+        cuentas = [c for c in todas["accounts"] if c["uid"] in suyas]
+        nubes = {c["provider"] for c in cuentas}
+        return {**todas, "accounts": cuentas, "providers": [p for p in todas["providers"] if p["name"] in nubes]}
     except db.DatabaseUnavailable as exc:
         raise _no_disponible(exc)
 
@@ -75,18 +81,20 @@ def history_kpis(days: int = queries.DIAS_KPI_POR_DEFECTO):
 
 
 @router.get("/api/findings")
-def list_findings():
+def list_findings(usuario: Usuario = requiere("lector")):
     _guardia()
     try:
-        return service.hallazgos()
+        return service.hallazgos_de(usuario.alcance)
     except db.DatabaseUnavailable as exc:
         raise _no_disponible(exc)
 
 
 @router.get("/api/findings/{finding_id}/events")
-def finding_events(finding_id: int):
+def finding_events(finding_id: int, usuario: Usuario = requiere("lector")):
     _guardia()
     try:
+        if usuario.alcance is not None and finding_id not in {h["id"] for h in service.hallazgos_de(usuario.alcance)["items"]}:
+            raise HTTPException(status_code=404, detail="No existe ese hallazgo.")
         return service.eventos(finding_id)
     except db.DatabaseUnavailable as exc:
         raise _no_disponible(exc)
@@ -173,6 +181,10 @@ def monthly_report(month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
         elegidos = mensual.bloques_de(bloques)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    # Cada perfil recibe solo los bloques de los dominios que ve.
+    elegidos = tuple(b for b in elegidos if usuario.acceso.ve(mensual.DOMINIO[b]) or b == "plataforma")
+    if not elegidos:
+        raise HTTPException(status_code=403, detail="Tu perfil no incluye esos bloques.")
     if narrar and not llm.disponible():
         raise HTTPException(status_code=503, detail="No hay un modelo de lenguaje configurado para narrar el reporte.")
     mes = date.fromisoformat(f"{month}-01")

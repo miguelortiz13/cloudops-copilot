@@ -18,18 +18,18 @@ router = APIRouter(tags=["activos"])
 @router.get("/api/activos/recursos")
 def recursos(q: str = Query(default="", max_length=200), nube: str = "", cuenta: str = "", tipo: str = "",
              en_terraform: Optional[bool] = None, pagina: int = Query(default=1, ge=1),
-             por_pagina: int = Query(default=50, ge=1, le=200)):
+             por_pagina: int = Query(default=50, ge=1, le=200), usuario: Usuario = requiere("lector")):
     """Recursos de todas las nubes (desde la caché del inventario), ordenados por gasto."""
-    return servicio.recursos(q, nube, cuenta, tipo, en_terraform, pagina, por_pagina)
+    return servicio.recursos(q, nube, cuenta, tipo, en_terraform, pagina, por_pagina, usuario.alcance)
 
 
 @router.get("/api/activos/ficha")
-def ficha(uid: str = Query(max_length=600)):
+def ficha(uid: str = Query(max_length=600), usuario: Usuario = requiere("lector")):
     """Ficha única: inventario, gasto, hallazgos, clasificación, incidentes y línea de tiempo del recurso."""
     if not db.is_configured():
         raise HTTPException(status_code=503, detail="Sin base de datos: la ficha sale de lo que guarda el recolector.")
     try:
-        return servicio.ficha(uid)
+        return servicio.ficha(uid, usuario.alcance)
     except servicio.NoExiste:
         raise HTTPException(status_code=404, detail="Ese recurso no está en el inventario.")
     except db.DatabaseUnavailable as exc:
@@ -47,7 +47,7 @@ def explicacion(body: Pedido, usuario: Usuario = requiere("lector")):
         raise HTTPException(status_code=503, detail="No hay un modelo de lenguaje configurado.")
     exigir_cupo(usuario.actor)
     try:
-        return {"uid": body.uid, "explanation": servicio.explicar(body.uid, usuario.actor)}
+        return {"uid": body.uid, "explanation": servicio.explicar(body.uid, usuario.actor, usuario.alcance)}
     except servicio.NoExiste:
         raise HTTPException(status_code=404, detail="Ese recurso no está en el inventario.")
     except llm.LLMError as exc:
@@ -92,18 +92,18 @@ def _con_base():
 
 
 @router.get("/api/activos/servicios")
-def servicios():
+def servicios(usuario: Usuario = requiere("lector")):
     """Los servicios del catálogo con su puntaje, y los proyectos y namespaces que todavía no tienen servicio."""
     _con_base()
-    return catalogo.listar()
+    return catalogo.listar(usuario.alcance)
 
 
 @router.get("/api/activos/servicios/{slug}")
-def servicio_detalle(slug: str):
+def servicio_detalle(slug: str, usuario: Usuario = requiere("lector")):
     """Ficha del servicio: puntaje por control, recursos, gasto, hallazgos, incidentes y SLO."""
     _con_base()
     try:
-        return catalogo.detalle(slug)
+        return catalogo.detalle(slug, usuario.alcance)
     except catalogo.NoExiste:
         raise HTTPException(status_code=404, detail="No existe ese servicio.")
 

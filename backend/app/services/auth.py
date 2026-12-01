@@ -142,6 +142,12 @@ async def auth_middleware(request: Request, call_next):
         "roles": list(claims.get("roles") or []),
         "groups": list(claims.get("groups") or []),
     }
+    # Perfil por área y alcance por equipo (fase 8.1): la ruta tal como la resuelve el router.
+    from app.core import authz
+
+    denegado = authz.autorizar(request)
+    if denegado:
+        return JSONResponse(status_code=403, content={"detail": denegado})
     return await call_next(request)
 
 

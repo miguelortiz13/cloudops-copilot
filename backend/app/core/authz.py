@@ -20,10 +20,11 @@ todo el mundo es administrador; el arranque ya advierte de ese modo.
 
 import os
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import Depends, HTTPException, Request
 
+from app.core import acceso
 from app.services import auth
 
 NIVELES = {"lector": 1, "operador": 2, "administrador": 3}
@@ -53,6 +54,9 @@ class Usuario:
     app_roles: List[str] = field(default_factory=list)
     # De donde sale el rol: "grupo", "app_role", "por_defecto" o "sin_autenticacion".
     origen: str = "por_defecto"
+    # Fase 8.1: qué puede ver, y el alcance con el que entró a esta ruta (None = sin límite).
+    acceso: acceso.Acceso = acceso.TODO
+    alcance: Optional[acceso.Alcance] = None
 
     @property
     def actor(self) -> str:
@@ -66,14 +70,44 @@ class Usuario:
         return {
             "name": self.nombre, "upn": self.upn, "role": self.rol, "app_roles": self.app_roles, "role_source": self.origen,
             "permissions": {r: self.puede(r) for r in NIVELES},
-            "auth_enabled": auth.AUTH_ENABLED,
+            "auth_enabled": auth.AUTH_ENABLED, "access": self.acceso.a_dict(),
         }
+
+
+def _acceso_de(datos: Dict) -> acceso.Acceso:
+    """Completo para los grupos de rol (y los app roles por encima de lector); para el resto, su perfil y su equipo."""
+    if not acceso.activo():
+        return acceso.TODO
+    mapa, grupos = grupos_por_rol(), [str(g).lower() for g in datos.get("groups") or []]
+    if any(g in mapa for g in grupos) or {"CloudOps.Operator", "CloudOps.Admin"} & set(datos.get("roles") or []):
+        return acceso.TODO
+    return acceso.de_grupos(grupos)
+
+
+def autorizar(request: Request) -> Optional[str]:
+    """Deja en la petición con qué rol y alcance entra a la ruta, o devuelve el motivo del rechazo."""
+    a = _acceso_de(request.state.user)
+    d = acceso.decidir(a, request.method, request.scope["path"])
+    request.state.acceso, request.state.decision = a, d
+    if d is not None:
+        return None
+    print(f"[acceso] Denegado: {request.state.user.get('upn')} ({', '.join(a.perfiles + a.equipos) or 'sin perfil'}) -> "
+          f"{request.method} {request.scope['path']}")
+    return ("Tu perfil no incluye esta sección." if a.perfiles or a.equipos
+            else "Tu cuenta no tiene un perfil asignado: pide acceso a quien administra la plataforma.")
 
 
 def usuario_actual(request: Request) -> Usuario:
     if not auth.AUTH_ENABLED:
         return Usuario(nombre="Desarrollo local", upn="", oid="", rol="administrador", origen="sin_autenticacion")
     datos = getattr(request.state, "user", None) or {}
+    a, d = getattr(request.state, "acceso", acceso.TODO), getattr(request.state, "decision", None)
+    if not a.completo:
+        # Sin decisión (no pasó por el control) no hay rol que suponer.
+        if d is None:
+            raise HTTPException(status_code=403, detail="Tu perfil no incluye esta sección.")
+        return Usuario(nombre=datos.get("name") or "", upn=datos.get("upn") or "", oid=datos.get("oid") or "", rol=d.rol,
+                       app_roles=list(datos.get("roles") or []), origen="perfil", acceso=a, alcance=d.alcance)
     app_roles = list(datos.get("roles") or [])
     mapa = grupos_por_rol()
     por_grupo = [mapa[g.lower()] for g in datos.get("groups") or [] if g.lower() in mapa]

@@ -76,7 +76,12 @@ def _resumen(i: Incident) -> dict:
 @router.get("/api/incidents")
 def listar(estado: Optional[Literal["vivos", "abierto", "reconocido", "en_curso", "resuelto", "cerrado"]] = None,
            severidad: Optional[Literal["critica", "alta", "media"]] = None, cluster: Optional[str] = None,
-           dias: int = Query(default=30, ge=1, le=365), agrupados: bool = False):
+           dias: int = Query(default=30, ge=1, le=365), agrupados: bool = False, usuario: Usuario = requiere("lector")):
+    return buscar(estado, severidad, cluster, dias, agrupados, usuario.alcance)
+
+
+def buscar(estado: Optional[str] = None, severidad: Optional[str] = None, cluster: Optional[str] = None, dias: int = 30,
+           agrupados: bool = False, alcance=None) -> Dict[str, Any]:
     """Últimos 200 incidentes con filtros. Sin `agrupados`, los que cuelgan de una tormenta no salen sueltos."""
     if not db.is_configured():
         return {"configured": False, "items": []}
@@ -91,19 +96,21 @@ def listar(estado: Optional[Literal["vivos", "abierto", "reconocido", "en_curso"
         q = q.where(Incident.parent_id.is_(None))
     try:
         with db.session_scope() as s:
-            return {"configured": True, "items": [_resumen(i) for i in s.scalars(q.order_by(Incident.opened_at.desc()).limit(200))]}
+            return {"configured": True, "items": [_resumen(i) for i in s.scalars(q.order_by(Incident.opened_at.desc()).limit(200))
+                                                  if alcance is None or alcance.incidente(i)]}
     except db.DatabaseUnavailable as exc:
         raise HTTPException(status_code=503, detail=f"Base no disponible: {exc}")
 
 
 @router.get("/api/incidents/stats")
-def metricas(dias: int = Query(default=30, ge=1, le=365)):
+def metricas(dias: int = Query(default=30, ge=1, le=365), usuario: Usuario = requiere("lector")):
     """Precisión del diagnóstico según las marcas de las personas, y tiempos de resolución."""
     if not db.is_configured():
         return {"configured": False}
     desde = datetime.now(timezone.utc) - timedelta(days=dias)
     with db.session_scope() as s:
-        filas = list(s.scalars(select(Incident).where(Incident.opened_at >= desde, Incident.parent_id.is_(None))))
+        filas = [i for i in s.scalars(select(Incident).where(Incident.opened_at >= desde, Incident.parent_id.is_(None)))
+                 if usuario.alcance is None or usuario.alcance.incidente(i)]
     marcados = [i for i in filas if i.feedback]
     correctos = sum(1 for i in marcados if i.feedback == "correcto")
     minutos = sorted(int((i.resolved_at - i.opened_at).total_seconds() // 60) for i in filas if i.resolved_at)
@@ -117,13 +124,18 @@ def metricas(dias: int = Query(default=30, ge=1, le=365)):
 
 
 @router.get("/api/incidents/{incidente_id}")
-def detalle(incidente_id: int):
+def ver(incidente_id: int, usuario: Usuario = requiere("lector")):
+    return detalle(incidente_id, usuario.alcance)
+
+
+def detalle(incidente_id: int, alcance=None) -> Dict[str, Any]:
     try:
         with db.session_scope() as s:
             i = s.get(Incident, incidente_id)
-            if i is None:
+            if i is None or (alcance is not None and not alcance.incidente(i)):
                 raise HTTPException(status_code=404, detail="No existe ese incidente.")
-            hijos = [_resumen(h) for h in s.scalars(select(Incident).where(Incident.parent_id == i.id).order_by(Incident.id))]
+            hijos = [_resumen(h) for h in s.scalars(select(Incident).where(Incident.parent_id == i.id).order_by(Incident.id))
+                     if alcance is None or alcance.incidente(h)]
             eventos = [{"at": _iso(e.at), "actor": e.actor, "kind": e.kind, "text": e.text} for e in s.scalars(
                 select(IncidentEvent).where(IncidentEvent.incident_id == i.id).order_by(IncidentEvent.id))]
             acciones = [_accion(a) for a in s.scalars(select(IncidentAction).where(IncidentAction.incident_id == i.id)

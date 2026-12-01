@@ -58,6 +58,7 @@ def reporte(s: Session) -> Dict[str, Any]:
             "classification": clase, "cost_30d": round(gasto[r.uid], 2) if r.uid in gasto else None,
             "currency": moneda.get(r.account_uid), "in_iac": r.in_iac_state, "created_by": r.created_by,
             "first_seen": _iso(r.first_seen),
+            "project": next((str(v) for k, v in (r.tags or {}).items() if k.lower() == "project"), None),
         })
     recursos.sort(key=lambda x: (x["provider"], x["account"].lower(), -(x["cost_30d"] or 0), x["name"].lower()))
 

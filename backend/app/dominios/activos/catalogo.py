@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 
 from app.ai.incidentes import ABIERTOS
 from app.collectors import slo
-from app.core import ajustes
+from app.core import ajustes, config
 from app.db import engine as db
 from app.db.models import CostDaily, Finding, Incident, Resource, Service
 
@@ -123,6 +123,12 @@ def _control(id_: str, nombre: str, ok: Optional[bool], detalle: str, arreglo: s
     return {"id": id_, "label": nombre, "ok": ok, "detail": detalle, "fix": arreglo if ok is False else None}
 
 
+def _visible(f: Service, alcance) -> bool:
+    """Un equipo ve el servicio si todo lo que lo identifica en la nube es suyo."""
+    vias = ([alcance.proyecto(f.project)] if f.project else []) + ([alcance.namespace(f.cluster, f.namespace)] if f.cluster else [])
+    return bool(vias) and all(vias)
+
+
 def _evaluar(f: Service, datos: Dict[str, Any]) -> Dict[str, Any]:
     recursos = [r for r in datos["recursos"] if _es_suyo(f, r)]
     nube = [r for r in recursos if r.provider != "kubernetes"]
@@ -173,21 +179,24 @@ def _publico(e: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in e.items() if not k.startswith("_")}
 
 
-def listar() -> Dict[str, Any]:
-    """Los servicios con su puntaje y lo que se ve en la nube sin servicio (proyectos y namespaces por registrar)."""
+def listar(alcance=None) -> Dict[str, Any]:
+    """Los servicios con su puntaje y lo que se ve en la nube sin servicio (para un equipo, solo sus servicios)."""
     with db.session_scope() as s:
         datos = _cargar(s)
-        filas = list(s.scalars(select(Service).order_by(Service.name)))
+        filas = [f for f in s.scalars(select(Service).order_by(Service.name)) if alcance is None or _visible(f, alcance)]
         servicios = [_publico(_evaluar(f, datos)) for f in filas]
+        if alcance is not None:
+            return {"items": servicios, "suggested": []}
         proyectos = {f.project.lower() for f in filas if f.project}
         espacios = {(f.cluster, f.namespace) for f in filas if f.cluster}
+        excluidos = set(config.K8S_EXCLUDED_NAMESPACES)
         por_proyecto: Counter = Counter()
         por_espacio: Counter = Counter()
         for r in datos["recursos"]:
             p = _tag(r.tags, "project")
             if p and p.lower() not in proyectos:
                 por_proyecto[p] += 1
-            if r.provider == "kubernetes" and r.group_name:
+            if r.provider == "kubernetes" and r.group_name and r.group_name not in excluidos:
                 cluster = r.account_uid.split("/", 1)[-1]
                 if (cluster, r.group_name) not in espacios:
                     por_espacio[(cluster, r.group_name)] += 1
@@ -196,10 +205,10 @@ def listar() -> Dict[str, Any]:
     return {"items": servicios, "suggested": sugeridos}
 
 
-def detalle(slug: str) -> Dict[str, Any]:
+def detalle(slug: str, alcance=None) -> Dict[str, Any]:
     with db.session_scope() as s:
         f = s.scalar(select(Service).where(Service.slug == slug))
-        if f is None:
+        if f is None or (alcance is not None and not _visible(f, alcance)):
             raise NoExiste(slug)
         datos = _cargar(s)
         e = _evaluar(f, datos)
