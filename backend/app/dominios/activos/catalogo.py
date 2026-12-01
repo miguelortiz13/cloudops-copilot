@@ -6,6 +6,7 @@ chequeo HTTP. De ahí salen su gasto, hallazgos, incidentes y SLO, y un puntaje 
 cumple sobre los que le aplican (lo que no aplica o no tiene dato no suma ni resta).
 """
 
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -16,9 +17,10 @@ from sqlalchemy import func, select
 
 from app.ai.incidentes import ABIERTOS
 from app.collectors import slo
-from app.core import ajustes, config
+from app.core import ajustes
 from app.db import engine as db
 from app.db.models import CostDaily, Finding, Incident, Resource, Service
+from app.providers.kubernetes.provider import SISTEMA_POR_DEFECTO
 
 DIAS = 30
 ACTIVOS = ("abierto", "asumido")
@@ -129,13 +131,15 @@ def _visible(f: Service, alcance) -> bool:
     return bool(vias) and all(vias)
 
 
-def _evaluar(f: Service, datos: Dict[str, Any]) -> Dict[str, Any]:
-    recursos = [r for r in datos["recursos"] if _es_suyo(f, r)]
+def _evaluar(f: Service, datos: Dict[str, Any], alcance=None) -> Dict[str, Any]:
+    # El servicio puede reunir algo fuera del alcance (una tag Project en un namespace ajeno): no se muestra ni cuenta.
+    recursos = [r for r in datos["recursos"] if _es_suyo(f, r) and (alcance is None or alcance.recurso(
+        {"provider": r.provider, "account_uid": r.account_uid, "group": r.group_name, "project": _tag(r.tags, "project")}))]
     nube = [r for r in recursos if r.provider != "kubernetes"]
     sev: Counter = Counter()
     for r in recursos:
         sev.update(datos["hallazgos"].get(r.uid, {}))
-    incidentes = [i for i in datos["incidentes"] if _es_su_incidente(f, i)]
+    incidentes = [i for i in datos["incidentes"] if _es_su_incidente(f, i) and (alcance is None or alcance.incidente(i))]
     vivos = [i for i in incidentes if i.status in ABIERTOS and i.parent_id is None]
     estado_slo = datos["slos"].get(f.check_url) if f.check_url else None
     conocidos = [r for r in nube if r.in_iac_state is not None]
@@ -184,12 +188,12 @@ def listar(alcance=None) -> Dict[str, Any]:
     with db.session_scope() as s:
         datos = _cargar(s)
         filas = [f for f in s.scalars(select(Service).order_by(Service.name)) if alcance is None or _visible(f, alcance)]
-        servicios = [_publico(_evaluar(f, datos)) for f in filas]
+        servicios = [_publico(_evaluar(f, datos, alcance)) for f in filas]
         if alcance is not None:
             return {"items": servicios, "suggested": []}
         proyectos = {f.project.lower() for f in filas if f.project}
         espacios = {(f.cluster, f.namespace) for f in filas if f.cluster}
-        excluidos = set(config.K8S_EXCLUDED_NAMESPACES)
+        excluidos = {n.strip() for n in os.getenv("K8S_EXCLUDED_NAMESPACES", SISTEMA_POR_DEFECTO).split(",")}
         por_proyecto: Counter = Counter()
         por_espacio: Counter = Counter()
         for r in datos["recursos"]:
@@ -211,7 +215,7 @@ def detalle(slug: str, alcance=None) -> Dict[str, Any]:
         if f is None or (alcance is not None and not _visible(f, alcance)):
             raise NoExiste(slug)
         datos = _cargar(s)
-        e = _evaluar(f, datos)
+        e = _evaluar(f, datos, alcance)
         recursos = sorted(e["_recursos"], key=lambda r: -datos["gasto"].get(r.uid, 0.0))
         return {**_publico(e),
                 "resources": [{"uid": r.uid, "name": r.name, "provider": r.provider, "type": r.canonical_type or r.native_type,

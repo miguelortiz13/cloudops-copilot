@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.ai import agente, guardas, herramientas
-from app.core import config, trazas
+from app.core import acceso, config, trazas
 from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.core.deps import AzureDep
@@ -73,16 +73,16 @@ def _escribir(tokens: List[Dict[str, Any]]) -> None:
 
 
 def _publico(t: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: t.get(k) for k in ("id", "nombre", "creado_por", "creado", "vence", "ultimo_uso", "revocado")}
+    return {k: t.get(k) for k in ("id", "nombre", "creado_por", "creado", "vence", "ultimo_uso", "revocado", "perfil")}
 
 
-def emitir(nombre: str, dias: int, actor: str, ahora: Optional[datetime] = None) -> Dict[str, Any]:
-    """Crea un token y lo devuelve en claro esta única vez."""
+def emitir(nombre: str, dias: int, actor: str, ahora: Optional[datetime] = None, perfil: Optional[str] = None) -> Dict[str, Any]:
+    """Crea un token y lo devuelve en claro esta única vez. `perfil`: area:x o equipo:x; vacío ve todo, como quien lo emite."""
     ahora = ahora or datetime.now(timezone.utc)
     token = PREFIJO + secrets.token_urlsafe(32)
     nuevo = {"id": secrets.token_hex(4), "nombre": nombre, "hash": _hash(token), "creado_por": actor,
              "creado": ahora.isoformat(timespec="seconds"), "vence": (ahora + timedelta(days=dias)).isoformat(timespec="seconds"),
-             "ultimo_uso": None, "revocado": None}
+             "ultimo_uso": None, "revocado": None, "perfil": perfil}
     _escribir(_leer() + [nuevo])
     return {**_publico(nuevo), "token": token}
 
@@ -135,7 +135,8 @@ def _usuario(request: Request) -> Optional[Usuario]:
     cabecera = request.headers.get("Authorization", "")
     t = validar(cabecera[7:].strip()) if cabecera.startswith("Bearer ") else None
     if t is not None:
-        return Usuario(nombre=f"mcp:{t['nombre']}", upn=f"mcp:{t['id']} ({t['creado_por']})", oid="", rol="lector", origen="token_mcp")
+        return Usuario(nombre=f"mcp:{t['nombre']}", upn=f"mcp:{t['id']} ({t['creado_por']})", oid="", rol="lector", origen="token_mcp",
+                       acceso=acceso.de_perfil(t.get("perfil")))
     if not auth.AUTH_ENABLED:  # desarrollo local, como el resto del API
         return Usuario(nombre="Desarrollo local", upn="mcp:local", oid="", rol="lector", origen="sin_autenticacion")
     return None
@@ -147,7 +148,7 @@ def _herramienta(h: agente.Herramienta) -> Dict[str, Any]:
 
 
 def _llamar(nombre: str, argumentos: Any, usuario: Usuario, token_id: str, credenciales) -> Dict[str, Any]:
-    por_nombre = {h.nombre: h for h in herramientas.para_asistente(credenciales)}
+    por_nombre = {h.nombre: h for h in herramientas.para_asistente(credenciales, usuario.acceso)}
     if not _cupo(token_id):
         return {"content": [{"type": "text", "text": f"Cupo agotado: {MAX_POR_HORA} llamadas por hora por token."}], "isError": True}
     inicio, t0 = datetime.now(timezone.utc), time.monotonic()
@@ -176,7 +177,7 @@ def _responder(msg: Any, usuario: Usuario, token_id: str, credenciales) -> Optio
     elif metodo == "ping":
         resultado = {}
     elif metodo == "tools/list":
-        resultado = {"tools": [_herramienta(h) for h in herramientas.para_asistente(credenciales)]}
+        resultado = {"tools": [_herramienta(h) for h in herramientas.para_asistente(credenciales, usuario.acceso)]}
     elif metodo == "tools/call":
         resultado = _llamar(str(params.get("name", "")), params.get("arguments"), usuario, token_id, credenciales)
     else:
@@ -215,17 +216,20 @@ def mcp_get():
 class NuevoToken(BaseModel):
     nombre: str = Field(min_length=1, max_length=80)
     dias: int = Field(default=30, ge=1, le=365)
+    perfil: Optional[str] = Field(default=None, max_length=60)
 
 
 @router.get("/api/ia/mcp/tokens")
 def listar_tokens(usuario: Usuario = requiere("administrador")):
-    return {"items": [_publico(t) for t in reversed(_leer())]}
+    return {"items": [_publico(t) for t in reversed(_leer())], "profiles": acceso.perfiles_disponibles()}
 
 
 @router.post("/api/ia/mcp/tokens", status_code=201)
 def crear_token(req: NuevoToken, usuario: Usuario = requiere("administrador")):
-    nuevo = emitir(req.nombre.strip(), req.dias, usuario.actor)
-    auditar(usuario, "mcp.token.emitir", nuevo["id"], {"nombre": nuevo["nombre"], "vence": nuevo["vence"]})
+    if req.perfil and req.perfil not in acceso.perfiles_disponibles():
+        raise HTTPException(status_code=400, detail="Ese perfil no existe.")
+    nuevo = emitir(req.nombre.strip(), req.dias, usuario.actor, perfil=req.perfil or None)
+    auditar(usuario, "mcp.token.emitir", nuevo["id"], {"nombre": nuevo["nombre"], "vence": nuevo["vence"], "perfil": nuevo["perfil"]})
     return nuevo
 
 

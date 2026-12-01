@@ -31,8 +31,8 @@ def cliente(monkeypatch, tmp_path):
     hallazgos = lambda severidad=None, **_: {"total": 2, "severidad": severidad, "enlace": "#/riesgo/hallazgos"}  # noqa: E731
     reales = herramientas.para_asistente
 
-    def para_asistente(cred):
-        hs = reales(cred)
+    def para_asistente(cred, *acceso):
+        hs = reales(cred, *acceso)
         for h in hs:
             if h.nombre == "hallazgos":
                 h.funcion = hallazgos

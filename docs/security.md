@@ -127,3 +127,14 @@ Un estado contiene los atributos completos de cada recurso, incluidas llaves de 
 ## Reportar una vulnerabilidad
 
 Ver [SECURITY.md](../SECURITY.md).
+
+## Acceso por área y por equipo
+
+Fase 8.1 del [plan 13](plan/13-areas-y-self-service.md), en [`app/core/acceso.py`](../backend/app/core/acceso.py). **Se enciende** con `AUTHZ_AREAS` (grupo de Entra ID → área) o `AUTHZ_TEAMS` (grupo → equipo y su alcance), dos variables JSON; sin ellas rige solo el rol de siempre. Encendido, estar asignado a la aplicación ya no da acceso a datos: hace falta un grupo. Los grupos de Administradores, Operadores y Lectores ven todo, con su rol.
+
+- **Cerrado por defecto.** El control corre antes de cada ruta. Toda ruta está clasificada en `REGLAS` (dominio, capacidad o solo administradores); una que no lo esté se rechaza y una prueba falla. Un JSON mal escrito no da acceso a nadie más que a los grupos de rol.
+- **Áreas.** Su nivel en el dominio se traduce al rol que ya exigen las rutas (ver: lector; gestionar: operador; administrar: administrador). Aprobar excepciones es de cumplimiento, no de seguridad. Emitir tokens MCP es solo de administradores.
+- **Equipos.** Solo alcanzan `RUTAS_DE_EQUIPO`, de solo lectura, que filtran por la tag `Project`, las cuentas o los namespaces del equipo (en Kubernetes manda el namespace, no la tag). Lo ajeno responde 404. Un incidente que mezcla namespaces de varios equipos no se muestra a ninguno.
+- **IA y MCP.** Cada perfil tiene solo las herramientas de sus dominios; las de un equipo llevan el alcance fijado en el servidor, que el modelo no puede pasar ni quitar. Sin motor de herramientas, el chat no responde a un perfil limitado (el agente anterior ve todo). Un token MCP puede emitirse para un área o un equipo.
+
+Límites: un equipo no gestiona incidentes todavía, solo los ve, y el texto del diagnóstico de un incidente suyo puede mencionar el estado general del clúster. Los datos del inventario necesitan una recolección con esta versión para traer la tag `Project`; hasta entonces un equipo no ve recursos.
