@@ -130,7 +130,7 @@ Ver [SECURITY.md](../SECURITY.md).
 
 ## Acceso por área y por equipo
 
-Fase 8.1 del [plan 13](plan/13-areas-y-self-service.md), en [`app/core/acceso.py`](../backend/app/core/acceso.py). **Se enciende** con `AUTHZ_AREAS` (grupo de Entra ID → área) o `AUTHZ_TEAMS` (grupo → equipo y su alcance), dos variables JSON; sin ellas rige solo el rol de siempre. Encendido, estar asignado a la aplicación ya no da acceso a datos: hace falta un grupo. Los grupos de Administradores, Operadores y Lectores ven todo, con su rol.
+Fase 8.1 del [plan 13](plan/13-areas-y-self-service.md), en [`app/core/acceso.py`](../backend/app/core/acceso.py). **Se enciende** con `profiles_enabled` en Terraform, que define `AUTHZ_AREAS` (grupo de Entra ID → área) y `AUTHZ_TEAMS` (grupo → equipo y su alcance) y después asigna a los miembros a las aplicaciones; sin ellas rige solo el rol de siempre. Encendido, estar asignado a la aplicación ya no da acceso a datos: hace falta un grupo. Los grupos de Administradores, Operadores y Lectores ven todo, con su rol.
 
 - **Cerrado por defecto.** El control corre antes de cada ruta. Toda ruta está clasificada en `REGLAS` (dominio, capacidad o solo administradores); una que no lo esté se rechaza y una prueba falla. Un JSON mal escrito no da acceso a nadie más que a los grupos de rol.
 - **Áreas.** Su nivel en el dominio se traduce al rol que ya exigen las rutas (ver: lector; gestionar: operador; administrar: administrador). Aprobar excepciones es de cumplimiento, no de seguridad. Emitir tokens MCP es solo de administradores.

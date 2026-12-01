@@ -202,7 +202,7 @@ module "api" {
     { ALERTS_INGEST_TOKEN = "alerts-ingest-token" },
   )
 
-  env = {
+  env = merge(local.profiles_env, {
     AZURE_MANAGED_IDENTITY_CLIENT_ID = module.api_identity.client_id
     AZURE_SUBSCRIPTION_ID            = var.subscription_id
     APP_NAME                         = var.app_display_name
@@ -235,7 +235,7 @@ module "api" {
     # Fotos de los agentes de Kubernetes (kubernetes.tf).
     K8S_CLUSTERS         = join(",", sort(var.kubernetes_clusters))
     K8S_SNAPSHOT_ACCOUNT = module.storage.name
-  }
+  })
 }
 
 # ---------------------------------------------------------------------------

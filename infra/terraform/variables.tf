@@ -118,6 +118,15 @@ variable "role_members" {
   }
 }
 
+variable "profiles_enabled" {
+  description = <<-EOT
+    Filtra el API por área y equipo y asigna a las apps a los miembros de area_members y teams.
+    Desde entonces, quien no esté en un grupo de rol, área o equipo no ve datos.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "area_members" {
   description = "Miembros de cada grupo de área (profiles.tf): área => object ids de Entra ID."
   type        = map(list(string))

@@ -20,6 +20,36 @@ function Go({ to, label }: { to: string; label: string }) {
  * sale de los mismos endpoints que alimentan cada sección.
  */
 export function OverviewPage() {
+  const { me } = useApp();
+  return me?.access?.limited ? <InicioDePerfil /> : <ResumenCompleto />;
+}
+
+/** Inicio de un perfil limitado: solo lo que trae datos de los dominios que ve. */
+function InicioDePerfil() {
+  const { me, ve } = useApp();
+  const { profiles = [], teams = [], domains = {} } = me?.access ?? {};
+  const quien = [...profiles.map((p) => `área ${p}`), ...teams.map((t) => `equipo ${t}`)].join(', ');
+  return (
+    <>
+      <PageHeader title="Resumen" description={`Lo que te espera y lo que cambió, según tu perfil: ${quien}.`} />
+      <div className="stack" style={{ gap: 24 }}>
+        <MisPendientes />
+        {domains.inicio && <QueCambio />}
+        {domains.inicio && <ValorSection />}
+        {!domains.inicio && (
+          <Card title="Tu equipo" subtitle="Todo lo que ves aquí es de tu equipo">
+            <div className="row-actions">
+              {[['activos/servicios', 'Servicios'], ['activos/recursos', 'Recursos'], ['riesgo/hallazgos', 'Hallazgos'], ['operacion/incidentes', 'Incidentes']]
+                .filter(([id]) => ve(id)).map(([id, label]) => <Go key={id} to={id} label={label} />)}
+            </div>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ResumenCompleto() {
   const { scope, scopeKey } = useApp();
   const costs = useApi<CostOverview>(`costs:${scopeKey}`, () => get(`/api/finops/costs${scopeQuery(scope)}`));
   const summary = useApi<InventorySummary>(`inv-summary:${scopeKey}`, () => post('/api/inventory/summary', { subscriptionIds: scope }));

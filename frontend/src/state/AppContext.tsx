@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Ctx, type AgentType, type AppState, type Theme, type Toast } from './context';
+import { alcanza, rolEnSeccion, veSeccion } from '../lib/acceso';
 import { get } from '../lib/api';
 import type { CloudAccount, CloudAccounts, Me, Role, Subscription } from '../lib/types';
 
@@ -25,6 +26,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dockAgent, setDockAgent] = useState<AgentType>('inventory');
   const [pendingQuestion, setPending] = useState<AppState['pendingQuestion']>(null);
   const [me, setMe] = useState<Me | null>(null);
+  const [meLoaded, setMeLoaded] = useState(false);
   const toastId = useRef(0);
 
   useEffect(() => {
@@ -49,10 +51,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // El backend decide; esto solo evita ofrecer acciones que devolverían 403.
-    get<Me>('/api/me').then(setMe).catch(() => setMe(null));
+    get<Me>('/api/me').then(setMe).catch(() => setMe(null)).finally(() => setMeLoaded(true));
   }, []);
 
-  const can = useCallback((role: Role) => Boolean(me?.permissions[role]), [me]);
+  const can = useCallback((role: Role, seccion?: string) => (me?.access?.limited
+    ? alcanza(rolEnSeccion(me, seccion ?? window.location.hash.replace(/^#\//, '').split('/').slice(0, 2).join('/')), role)
+    : Boolean(me?.permissions[role])), [me]);
+  const ve = useCallback((seccion: string, role?: Role) => veSeccion(me, seccion, role), [me]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -99,7 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     subscriptions, subscriptionsLoaded, accounts, providerLabels, selected, setSelected, scope, scopeKey,
     azureNone, accountScope, accountKey, inScope,
     theme, setTheme: setThemeState, toast, toasts,
-    dockOpen, setDockOpen, dockAgent, setDockAgent, askAgent, pendingQuestion, me, can,
+    dockOpen, setDockOpen, dockAgent, setDockAgent, askAgent, pendingQuestion, me, meLoaded, can, ve,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

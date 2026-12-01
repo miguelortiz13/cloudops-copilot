@@ -72,7 +72,8 @@ Queda por definir **dónde se abren los PRs de los golden paths** (el repositori
 |---|---|
 | 8.1 Grupos de Entra ID por área y por equipo | Hecho |
 | 8.1 Perfil y alcance en el API, el chat y el MCP ([`app/core/acceso.py`](../../backend/app/core/acceso.py)), apagado hasta definir `AUTHZ_AREAS` y `AUTHZ_TEAMS` | Hecho |
-| 8.1 Panel por perfil, encendido en producción y prueba con usuarios sintéticos | Pendiente |
+| 8.1 Panel por perfil (menú, acciones, resumen y reportes según el perfil) y Terraform del encendido (`profiles_enabled`) | Hecho |
+| 8.1 Encendido en producción y prueba con usuarios sintéticos | Pendiente |
 | 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
 | 8.3 Golden paths por PR con guardrails | Pendiente |
 | 8.4 Acceso temporal y solicitudes | Pendiente |

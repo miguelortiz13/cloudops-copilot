@@ -10,7 +10,9 @@ export interface Me {
   permissions: Record<Role, boolean>;
   auth_enabled: boolean;
   /** De dónde sale el rol: grupo de seguridad, app role o por defecto. */
-  role_source?: 'grupo' | 'app_role' | 'por_defecto' | 'sin_autenticacion';
+  role_source?: 'grupo' | 'app_role' | 'por_defecto' | 'sin_autenticacion' | 'perfil';
+  /** Perfil por área y equipo (fase 8.1); sin él o sin `limited`, rige el rol. */
+  access?: { limited: boolean; domains: Record<string, Role>; sections: Record<string, Role>; profiles: string[]; teams: string[] };
 }
 
 export interface Subscription {

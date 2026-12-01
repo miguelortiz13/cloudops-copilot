@@ -43,7 +43,7 @@ COMUN, PROPIETARIO = "comun", "propietario"
 REGLAS: List[Tuple[Optional[str], str, str]] = [
     (None, r"/api/me", COMUN),
     (None, r"/api/(accounts|chat|sync/status|inventory/(subscriptions|health))", COMUN),
-    ("POST", r"/api/riesgo/excepciones", "cap:excepciones"),
+    ("POST", r"/api/riesgo/excepciones(/borrador)?", "cap:excepciones"),
     ("DELETE", r"/api/riesgo/excepciones/\d+", "cap:excepciones"),
     (None, r"/api/admin/audit", "cap:auditoria"),
     (None, r"/api/reports/[^/]+", "cap:reportes"),
@@ -118,9 +118,13 @@ class Acceso:
         return None if self.ve(dominio) else (self.alcance or Alcance())
 
     def a_dict(self) -> Dict[str, Any]:
-        secciones = [CAPACIDAD[c][1] for c in sorted(self.capacidades)] + (list(SECCIONES_DE_EQUIPO) if self.alcance else [])
+        """Lo que el panel necesita para mostrar u ocultar: el rol por dominio y, por sección, el que difiere de su dominio."""
+        secciones = {s: "lector" for s in SECCIONES_DE_EQUIPO if self.alcance is not None and not self.ve(s.split("/")[0])}
+        if "riesgo" in self.dominios:
+            secciones["riesgo/cumplimiento"] = "lector"  # sus acciones son las excepciones: otra capacidad
+        secciones.update({CAPACIDAD[c][1]: CAPACIDAD[c][0] for c in self.capacidades})
         return {"limited": not self.completo, "domains": {d: ROL[n] for d, n in self.dominios.items()},
-                "sections": [] if self.completo else secciones, "profiles": list(self.perfiles), "teams": list(self.equipos)}
+                "sections": {} if self.completo else secciones, "profiles": list(self.perfiles), "teams": list(self.equipos)}
 
 
 TODO = Acceso(completo=True)

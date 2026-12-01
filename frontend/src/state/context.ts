@@ -46,8 +46,12 @@ export interface AppState {
   pendingQuestion: { agent: AgentType; text: string; id: number } | null;
   /** Usuario actual; null mientras carga. */
   me: Me | null;
-  /** Si el usuario tiene al menos ese rol. Mientras carga, no. */
-  can: (role: Role) => boolean;
+  /** Ya se sabe quién es (o no se pudo saber): antes no se pinta nada que dependa del perfil. */
+  meLoaded: boolean;
+  /** Si el usuario tiene al menos ese rol en la sección abierta (o en `seccion`). Mientras carga, no. */
+  can: (role: Role, seccion?: string) => boolean;
+  /** Si su perfil incluye la sección (`dominio/sección`). */
+  ve: (seccion: string, role?: Role) => boolean;
 }
 
 
