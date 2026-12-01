@@ -118,6 +118,36 @@ variable "role_members" {
   }
 }
 
+variable "area_members" {
+  description = "Miembros de cada grupo de área (profiles.tf): área => object ids de Entra ID."
+  type        = map(list(string))
+  default     = {}
+
+  validation {
+    condition     = alltrue([for a in keys(var.area_members) : contains(["soporte", "seguridad", "cumplimiento", "finops", "plataforma", "direccion"], a)])
+    error_message = "Las áreas son: soporte, seguridad, cumplimiento, finops, plataforma y direccion."
+  }
+}
+
+variable "teams" {
+  description = <<-EOT
+    Equipos de desarrollo: nombre => miembros (object ids de Entra ID) y su alcance:
+    valores de la tag Project, cuentas (uid) y namespaces ("cluster/namespace").
+  EOT
+  type = map(object({
+    members    = optional(list(string), [])
+    projects   = optional(list(string), [])
+    accounts   = optional(list(string), [])
+    namespaces = optional(list(string), [])
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for n, t in var.teams : can(regex("^[a-z0-9-]{2,40}$", n)) && length(t.projects) + length(t.accounts) + length(t.namespaces) > 0])
+    error_message = "Cada equipo lleva un nombre en minúsculas y al menos un proyecto, cuenta o namespace."
+  }
+}
+
 variable "allow_azure_cli" {
   description = "Preautoriza Azure CLI para pedir tokens del API (pruebas y scripts)."
   type        = bool
