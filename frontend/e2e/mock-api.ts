@@ -102,6 +102,7 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/operacion/slos': () => ({ objective_pct: 99.5, window_days: 28, items: [
       { url: 'https://tienda.contoso.example/salud', samples: 4032, failures: 9, availability_pct: 99.777, budget_consumed_pct: 44.6, budget_remaining_pct: 55.4, burn_1h: 0, burn_6h: 0.6, burning: false, met: true },
       { url: 'https://api.contoso.example/health', samples: 4032, failures: 31, availability_pct: 99.231, budget_consumed_pct: 153.8, budget_remaining_pct: -53.8, burn_1h: 33.3, burn_6h: 8.3, burning: true, met: false }] }),
+    'GET /api/activos/servicios': () => ({ items: [], suggested: [{ project: 'Tienda', cluster: null, namespace: null, resources: 6 }] }),
     'GET /api/inicio/pendientes': () => ({ configured: true, actor: 'ana@contoso.example', items: [
       { type: 'incidente', title: '#31 PodCrashLooping · boutique', why: 'Severidad critica y sin responsable', urgency: 3, link: '#/operacion/incidentes/31', when: '2026-10-10T08:40:00Z' },
       { type: 'hallazgo', title: 'Acceso público a blobs · stdatosprod', why: 'Asignado a ti · vence el 2026-10-15', urgency: 2, link: '#/riesgo/hallazgos', when: null },

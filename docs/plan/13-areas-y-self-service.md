@@ -71,7 +71,7 @@ Queda por definir **dónde se abren los PRs de los golden paths** (el repositori
 | Entrega | Estado |
 |---|---|
 | 8.1 Perfiles por área y alcance por equipo | Pendiente (decisiones tomadas el 29-nov) |
-| 8.2 Catálogo de servicios y scorecards | Pendiente |
+| 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
 | 8.3 Golden paths por PR con guardrails | Pendiente |
 | 8.4 Acceso temporal y solicitudes | Pendiente |
 | 8.5 Avisos por área | Pendiente |

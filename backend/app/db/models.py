@@ -337,3 +337,27 @@ class IncidentAction(Base):
     created_by: Mapped[str] = mapped_column(Unicode(320))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     done_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class Service(Base):
+    """
+    Servicio del catálogo (fase 8.2, plan 13): quién es su dueño y cómo se reconoce lo suyo (tag Project de los
+    recursos, clúster y namespace, y la URL de su chequeo HTTP).
+    """
+
+    __tablename__ = "services"
+    __table_args__ = (UniqueConstraint("slug", name="uq_services_slug"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(Unicode(120))
+    description: Mapped[Optional[str]] = mapped_column(Unicode(500))
+    owner: Mapped[Optional[str]] = mapped_column(Unicode(200))
+    repo_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    runbook_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    check_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    project: Mapped[Optional[str]] = mapped_column(Unicode(120))  # valor de la tag Project
+    cluster: Mapped[Optional[str]] = mapped_column(String(100))
+    namespace: Mapped[Optional[str]] = mapped_column(String(100))
+    updated_by: Mapped[str] = mapped_column(Unicode(320))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

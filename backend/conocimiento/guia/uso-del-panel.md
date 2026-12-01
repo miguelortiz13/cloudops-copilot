@@ -34,6 +34,10 @@ En *Riesgo → Hallazgos* un hallazgo se **asume** (**Asumir**: responsable y fe
 
 En *Plataforma → Ajustes → Asignación* se escriben reglas `campo:valor=responsable` (campo: cluster, namespace o alerta), por ejemplo `namespace:boutique=ana@contoso.com`. Cada incidente nuevo sin responsable toma el de la primera regla que coincide. Los hallazgos de recursos con tu correo en la tag `Owner` aparecen en tus pendientes.
 
+## Servicios y madurez
+
+*Activos → Servicios* tiene la ficha de cada servicio (dueño, gasto, hallazgos, incidentes, SLO) y su puntaje de madurez, con qué le falta y cómo corregirlo. **Nuevo servicio** lo crea un operador, o **Registrar** en la lista *Por registrar*, que propone los proyectos y namespaces que todavía no tienen servicio.
+
 ## Ajustes
 
 *Plataforma → Ajustes* tiene una sección por dominio (incidentes, gobierno, costos, IA, avisos, riesgo, chequeos) y ajustes por clúster. Cada cambio queda en el historial con quién lo hizo y se puede deshacer. Ahí se configuran los presupuestos, las tags obligatorias, qué severidades se diagnostican y avisan, el precio del modelo, los chequeos HTTP y el modo del motor de avisos.

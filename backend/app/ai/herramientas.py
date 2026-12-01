@@ -213,6 +213,15 @@ def para_asistente(credenciales) -> List[Herramienta]:
         r = conocimiento.buscar(consulta, tipo, max(1, min(int(limite), 8)))
         return {**r, "nota": "Cita cada dato con su fuente: el enlace del panel si lo trae, o la fuente (runbook o guía)."}
 
+    def servicios(nombre: Optional[str] = None) -> Dict[str, Any]:
+        from app.dominios.activos import catalogo
+
+        todos = [{**{k: x[k] for k in ("slug", "name", "owner", "score", "cost_30d", "findings", "incidents_open", "slo", "resources_total")},
+                  "faltan": [f"{c['label']}: {c['detail']}" for c in x["checks"] if c["ok"] is False],
+                  "enlace": f"#/activos/servicios/{x['slug']}"}
+                 for x in catalogo.listar()["items"] if _contiene(x["name"], nombre) or _contiene(x["slug"], nombre)]
+        return {**_acotar(todos, MUESTRA), "enlace": "#/activos/servicios"}
+
     texto = {"type": "string"}
     return [
         Herramienta("buscar_recursos",
@@ -276,6 +285,10 @@ def para_asistente(credenciales) -> List[Herramienta]:
                     "Detalle de un incidente por su número: alertas, diagnóstico del agente, post-mortem, incidentes de su "
                     "tormenta y línea de tiempo (quién hizo qué y cuándo).",
                     {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}, incidente),
+        Herramienta("servicios",
+                    "Catálogo de servicios: dueño, puntaje de madurez y qué le falta a cada uno, gasto de 30 días, hallazgos "
+                    "abiertos, incidentes vivos y SLO. Filtra por parte del nombre.",
+                    {"type": "object", "properties": {"nombre": texto}}, servicios),
         Herramienta("buscar_conocimiento",
                     "Busca en la base de conocimiento: runbooks (cómo diagnosticar y resolver un tipo de problema), la guía "
                     "de uso del panel (cómo se hace algo aquí), el catálogo de controles (riesgo y remediación de cada regla), "
