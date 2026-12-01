@@ -9,7 +9,7 @@ base: se abre al pedir una ficha, no al listar (la lista sale de la caché del i
 from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from app.ai import guardas
 from app.core import config
@@ -71,7 +71,7 @@ def ficha(uid: str) -> Dict[str, Any]:
                       "resolved_at": _iso(f.resolved_at), "remediation": remediacion}
                      for f, titulo, remediacion in s.execute(
                          select(Finding, Rule.title, Rule.remediation).join(Rule, Rule.id == Finding.rule_id)
-                         .where(Finding.resource_uid == uid).order_by(Finding.resolved_at.is_not(None), Finding.first_seen.desc())
+                         .where(Finding.resource_uid == uid).order_by(case((Finding.resolved_at.is_not(None), 1), else_=0), Finding.first_seen.desc())
                          .limit(MAX_HALLAZGOS))]
         eventos = [{"at": _iso(e.at), "kind": f"hallazgo.{e.kind}", "actor": e.actor,
                     "text": f"{titulo}: {e.kind}" + (f" ({e.from_status} → {e.to_status})" if e.kind == "estado" else "")
