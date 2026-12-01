@@ -9,6 +9,7 @@ import { Markdown } from '../lib/markdown';
 import type { SyncStatus } from '../lib/types';
 import { useApp, type AgentType, type Theme } from '../state/hooks';
 import { Modal } from './ui';
+import { cambiarVerComo, nombrePerfil, verComo } from '../lib/verComo';
 
 // ------------------------------------------------------------------ Sidebar
 
@@ -63,12 +64,39 @@ export function Sidebar({ active, mobileOpen, onNavigate }: {
           );
         })}
       </nav>
+      <VerComo />
       <UserCard />
     </aside>
   );
 }
 
 const ROLE_LABEL = { lector: 'Lector', operador: 'Operador', administrador: 'Administrador' } as const;
+
+/** Solo un administrador recibe opciones: mirar el panel como un área o un equipo. */
+function VerComo() {
+  const { me } = useApp();
+  if (!me?.view_as_options?.length) return null;
+  return (
+    <div style={{ padding: '8px 12px' }}>
+      <select className="select" style={{ width: '100%' }} aria-label="Ver como" value="" onChange={(e) => cambiarVerComo(e.target.value)}>
+        <option value="" disabled>Ver como…</option>
+        {me.view_as_options.map((p) => <option key={p} value={p}>{nombrePerfil(p)}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Siempre visible mientras se mira como otro, también si el perfil ya no existe y el API rechaza todo. */
+export function AvisoVerComo() {
+  const perfil = verComo();
+  if (!perfil) return null;
+  return (
+    <div className="notice notice-warning" role="status" style={{ borderRadius: 0, alignItems: 'center' }}>
+      <span style={{ flex: 1 }}>Estás viendo como <strong>{nombrePerfil(perfil)}</strong>: solo lectura, y queda en la auditoría.</span>
+      <button className="btn btn-sm" onClick={() => cambiarVerComo(null)}>Salir</button>
+    </div>
+  );
+}
 
 function UserCard() {
   const { me } = useApp();
@@ -80,7 +108,7 @@ function UserCard() {
       <div style={{ minWidth: 0 }}>
         <div className="user-name truncate">{name}</div>
         <div className="user-role truncate">
-          {me ? ROLE_LABEL[me.role] : USER_ROLE}
+          {!me ? USER_ROLE : me.access?.limited ? [...me.access.profiles, ...me.access.teams].join(', ') || 'Sin perfil' : ROLE_LABEL[me.role]}
           {me && !me.auth_enabled ? ' · sin autenticación' : ''}
         </div>
       </div>

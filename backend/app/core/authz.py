@@ -20,7 +20,7 @@ todo el mundo es administrador; el arranque ya advierte de ese modo.
 
 import os
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import Depends, HTTPException, Request
 
@@ -57,6 +57,8 @@ class Usuario:
     # Fase 8.1: qué puede ver, y el alcance con el que entró a esta ruta (None = sin límite).
     acceso: modelo.Acceso = modelo.TODO
     alcance: Optional[modelo.Alcance] = None
+    # Perfil que un administrador está previsualizando ("Ver como"), o None.
+    viendo_como: Optional[str] = None
 
     @property
     def actor(self) -> str:
@@ -71,7 +73,32 @@ class Usuario:
             "name": self.nombre, "upn": self.upn, "role": self.rol, "app_roles": self.app_roles, "role_source": self.origen,
             "permissions": {r: self.puede(r) for r in NIVELES},
             "auth_enabled": auth.AUTH_ENABLED, "access": self.acceso.a_dict(),
+            "viewing_as": self.viendo_como,
+            "view_as_options": modelo.perfiles_disponibles() if modelo.activo() and self.acceso.completo and self.puede("administrador") else [],
         }
+
+
+CABECERA_VER_COMO = "X-Ver-Como"
+
+
+def _rol_completo(datos: Dict) -> Tuple[str, str]:
+    """(rol, origen) que dan los grupos de rol y los app roles, sin perfiles."""
+    mapa = grupos_por_rol()
+    candidatos = [(mapa[g.lower()], "grupo") for g in datos.get("groups") or [] if g.lower() in mapa]
+    candidatos += [(ROL_DE_APP_ROLE[r], "app_role") for r in datos.get("roles") or [] if r in ROL_DE_APP_ROLE]
+    return max(candidatos, key=lambda c: NIVELES[c[0]]) if candidatos else ("lector", "por_defecto")
+
+
+def _ver_como(request: Request, perfil: str) -> Optional[str]:
+    """Cambia el acceso por el de `perfil`; solo un administrador y solo para leer. Devuelve el motivo del rechazo."""
+    if not (modelo.activo() and request.state.acceso.completo and _rol_completo(request.state.user)[0] == "administrador"):
+        return "Solo un administrador puede ver como otro perfil."
+    if perfil not in modelo.perfiles_disponibles():
+        return "Ese perfil no existe."
+    if not modelo.es_lectura(request.method, request.scope["path"]):
+        return f"Estás viendo como {perfil.replace(':', ' ')}: es solo lectura."
+    request.state.acceso, request.state.ver_como = modelo.de_perfil(perfil), perfil
+    return None
 
 
 def _acceso_de(datos: Dict) -> modelo.Acceso:
@@ -86,9 +113,15 @@ def _acceso_de(datos: Dict) -> modelo.Acceso:
 
 def autorizar(request: Request) -> Optional[str]:
     """Deja en la petición con qué rol y alcance entra a la ruta, o devuelve el motivo del rechazo."""
-    a = _acceso_de(request.state.user)
+    request.state.acceso = _acceso_de(request.state.user)
+    perfil = request.headers.get(CABECERA_VER_COMO)
+    if perfil:
+        motivo = _ver_como(request, perfil)
+        if motivo:
+            return motivo
+    a = request.state.acceso
     d = modelo.decidir(a, request.method, request.scope["path"])
-    request.state.acceso, request.state.decision = a, d
+    request.state.decision = d
     if d is not None:
         return None
     print(f"[acceso] Denegado: {request.state.user.get('upn')} ({', '.join(a.perfiles + a.equipos) or 'sin perfil'}) -> "
@@ -107,13 +140,10 @@ def usuario_actual(request: Request) -> Usuario:
         if d is None:
             raise HTTPException(status_code=403, detail="Tu perfil no incluye esta sección.")
         return Usuario(nombre=datos.get("name") or "", upn=datos.get("upn") or "", oid=datos.get("oid") or "", rol=d.rol,
-                       app_roles=list(datos.get("roles") or []), origen="perfil", acceso=a, alcance=d.alcance)
+                       app_roles=list(datos.get("roles") or []), origen="perfil", acceso=a, alcance=d.alcance,
+                       viendo_como=getattr(request.state, "ver_como", None))
     app_roles = list(datos.get("roles") or [])
-    mapa = grupos_por_rol()
-    por_grupo = [mapa[g.lower()] for g in datos.get("groups") or [] if g.lower() in mapa]
-    por_app_role = [ROL_DE_APP_ROLE[r] for r in app_roles if r in ROL_DE_APP_ROLE]
-    candidatos = [(r, "grupo") for r in por_grupo] + [(r, "app_role") for r in por_app_role]
-    rol, origen = max(candidatos, key=lambda c: NIVELES[c[0]]) if candidatos else ("lector", "por_defecto")
+    rol, origen = _rol_completo(datos)
     return Usuario(nombre=datos.get("name") or "", upn=datos.get("upn") or "", oid=datos.get("oid") or "",
                    rol=rol, app_roles=app_roles, origen=origen)
 

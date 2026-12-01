@@ -4,7 +4,7 @@ import { authEnabled, initAuth, login, logout } from './auth';
 import { sinPerfil } from './lib/acceso';
 import { AppProvider } from './state/AppContext';
 import { useApp, useRoute } from './state/hooks';
-import { AgentDock, Sidebar, SyncDialog, Topbar } from './components/layout';
+import { AgentDock, AvisoVerComo, Sidebar, SyncDialog, Topbar } from './components/layout';
 import { ETIQUETA, resolver } from './components/nav';
 import { AzureGuard } from './components/AzureGuard';
 import { SectionBoundary } from './components/SectionBoundary';
@@ -67,6 +67,7 @@ function Shell() {
       <Sidebar active={seccion} mobileOpen={mobileNav} onNavigate={() => setMobileNav(false)} />
       {mobileNav && <div className="overlay" onClick={() => setMobileNav(false)} />}
       <div className="main">
+        <AvisoVerComo />
         <Topbar trail={trail} onMenu={() => setMobileNav(true)} onSync={() => setSyncOpen(true)} />
         <main className="content">
           <SectionBoundary name={etiqueta.seccion} key={seccion}>

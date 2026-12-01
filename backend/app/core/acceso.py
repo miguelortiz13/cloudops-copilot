@@ -190,6 +190,14 @@ def de_perfil(perfil: Optional[str]) -> Acceso:
     return Acceso()
 
 
+# "Ver como" es de solo lectura: además de GET, los POST que solo consultan y el chat (para comprobar su aislamiento).
+_POST_DE_LECTURA = r"/api/(chat|inventory/(summary|resources|history|tag-compliance|manual-creations|export)|iac/terraform-coverage)"
+
+
+def es_lectura(metodo: str, ruta: str) -> bool:
+    return metodo in ("GET", "HEAD") or (metodo == "POST" and bool(re.fullmatch(_POST_DE_LECTURA, ruta)))
+
+
 def regla(metodo: str, ruta: str) -> Optional[str]:
     return next((destino for m, patron, destino in REGLAS if (m is None or m == metodo) and re.fullmatch(patron, ruta)), None)
 

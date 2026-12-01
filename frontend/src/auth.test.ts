@@ -37,6 +37,20 @@ describe('sesión del panel', () => {
     expect(msal.redirect).toHaveBeenCalledTimes(1);
   });
 
+  it('"ver como" viaja en cada petición y solo mientras está puesto', async () => {
+    msal.silent.mockResolvedValue({ accessToken: 'tok' });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    const { apiFetch } = await cargar();
+    const cabecera = () => new Headers(fetch.mock.lastCall?.[1]?.headers).get('X-Ver-Como');
+    await apiFetch('https://api.example/api/me');
+    expect(cabecera()).toBeNull();
+    sessionStorage.setItem('cloudops.verComo', 'equipo:nexpos');
+    await apiFetch('https://api.example/api/me');
+    expect(cabecera()).toBe('equipo:nexpos');
+    vi.unstubAllGlobals();
+  });
+
   it('sin red no saca a nadie de la página', async () => {
     msal.silent.mockRejectedValue({ errorCode: 'no_network_connectivity' });
     const { getAccessToken } = await cargar();

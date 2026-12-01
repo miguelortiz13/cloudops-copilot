@@ -23,6 +23,7 @@ import type {
   PublicClientApplication,
   AccountInfo,
 } from '@azure/msal-browser';
+import { CABECERA_VER_COMO, olvidarVerComo, verComo } from './lib/verComo';
 
 const CLIENT_ID = import.meta.env.VITE_AZURE_AD_CLIENT_ID as string | undefined;
 const TENANT_ID = import.meta.env.VITE_AZURE_AD_TENANT_ID as string | undefined;
@@ -92,6 +93,7 @@ export async function login(): Promise<void> {
 /** Cierra la sesión del panel. */
 export async function logout(): Promise<void> {
   if (!authEnabled) return;
+  olvidarVerComo(); // quien entre después en esta pestaña no hereda el perfil
   const instance = await getInstance();
   await instance.logoutRedirect();
 }
@@ -155,5 +157,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 
   const headers = new Headers(init.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
+  const perfil = verComo();
+  if (perfil) headers.set(CABECERA_VER_COMO, perfil);
   return fetch(input, { ...init, headers });
 }
