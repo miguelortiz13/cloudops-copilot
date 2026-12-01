@@ -112,18 +112,34 @@ export async function getAccessToken(): Promise<string | null> {
   if (!account) return null;
 
   try {
+    const { CacheLookupPolicy } = await import('@azure/msal-browser');
     const result = await instance.acquireTokenSilent({
       scopes: [API_SCOPE as string],
       account,
+      // Sin el iframe oculto: la CSP del panel lo bloquea y MSAL esperaba 10 s para fallar con un error que no
+      // pedía iniciar sesión, así que todo salía sin token (la credencial de renovación dura 24 h).
+      cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken,
     });
     return result.accessToken;
   } catch (error) {
-    if ((error as { name?: string })?.name === 'InteractionRequiredAuthError') {
-      await instance.acquireTokenRedirect({ scopes: [API_SCOPE as string] });
-      return null;
-    }
     console.error('No se pudo obtener el token de acceso:', error);
+    if (!SIN_RED.has((error as { errorCode?: string })?.errorCode ?? '')) await pedirSesion(instance);
     return null;
+  }
+}
+
+// Un corte de red se reintenta solo en la siguiente petición: no hay que sacar a nadie de la página.
+const SIN_RED = new Set(['no_network_connectivity', 'post_request_failed', 'get_request_failed', 'network_error']);
+const CLAVE_PEDIDA = 'cloudops.sesionPedida';
+
+/** Vuelve a iniciar sesión, como mucho una vez por minuto: si falla recién hecho, repetirlo sería un bucle. */
+async function pedirSesion(instance: PublicClientApplication): Promise<void> {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(CLAVE_PEDIDA) || 0) < 60_000) return;
+    sessionStorage.setItem(CLAVE_PEDIDA, String(Date.now()));
+    await instance.acquireTokenRedirect({ scopes: [API_SCOPE as string] });
+  } catch (error) {
+    console.error('No se pudo iniciar sesión de nuevo:', error);
   }
 }
 
