@@ -117,7 +117,7 @@ def test_el_administrador_ve_todo_como_siempre(cliente):
 
 def test_sin_perfil_solo_sabe_quien_es(cliente):
     h = cliente.como("nadie")
-    assert cliente.get("/api/me", headers=h).json()["access"] == {"limited": True, "domains": {}, "sections": [], "profiles": [], "teams": []}
+    assert cliente.get("/api/me", headers=h).json()["access"] == {"limited": True, "domains": {}, "sections": {}, "profiles": [], "teams": []}
     abiertas = [x for x in rutas() if cliente.request(*x, headers=h, json={}).status_code != 403]
     assert abiertas == [("GET", "/api/me")]
 
@@ -185,6 +185,15 @@ def test_pendientes_cambios_y_reporte_solo_traen_los_dominios_del_perfil(cliente
     r = lambda quien, **p: cliente.get("/api/reports/monthly", headers=cliente.como(quien), params={"month": "2026-10", **p})  # noqa: E731
     assert b"(Costos)" in r("finops").content and b"(Seguridad)" not in r("finops").content
     assert r("finops", bloques="seguridad").status_code == 403 and r("soporte").status_code == 403
+
+
+def test_el_panel_sabe_que_mostrar_a_cada_perfil(cliente):
+    acc = lambda quien: cliente.get("/api/me", headers=cliente.como(quien)).json()["access"]  # noqa: E731
+    assert acc("nexpos")["domains"] == {} and set(acc("nexpos")["sections"]) == set(acceso.SECCIONES_DE_EQUIPO)
+    assert acc("cumplimiento")["sections"] == {"riesgo/cumplimiento": "operador", "plataforma/auditoria": "administrador",
+                                              "plataforma/reportes": "lector"}
+    assert acc("seguridad")["domains"]["riesgo"] == "operador" and acc("seguridad")["sections"]["riesgo/cumplimiento"] == "lector"
+    assert "riesgo/hallazgos" in acc("finops+nexpos")["sections"] and "activos/recursos" not in acc("finops+nexpos")["sections"]
 
 
 def test_area_y_equipo_se_suman(cliente):

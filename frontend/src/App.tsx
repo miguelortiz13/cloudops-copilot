@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Cloud } from 'lucide-react';
-import { authEnabled, initAuth, login } from './auth';
+import { authEnabled, initAuth, login, logout } from './auth';
+import { sinPerfil } from './lib/acceso';
 import { AppProvider } from './state/AppContext';
 import { useApp, useRoute } from './state/hooks';
 import { AgentDock, Sidebar, SyncDialog, Topbar } from './components/layout';
 import { ETIQUETA, resolver } from './components/nav';
 import { AzureGuard } from './components/AzureGuard';
 import { SectionBoundary } from './components/SectionBoundary';
-import { Loading } from './components/ui';
+import { Card, Empty, Loading } from './components/ui';
 
 // Cada sección se descarga al abrirla: la carga inicial no paga por módulos
 // que el usuario quizá no visite (gráficos, tablas, gestión, administración).
@@ -33,7 +34,7 @@ const SettingsPage = lazy(() => import('./modules/settings/SettingsPage').then((
 
 function Shell() {
   const [route, navigate] = useRoute();
-  const { toasts, setDockAgent } = useApp();
+  const { toasts, setDockAgent, me, meLoaded, ve } = useApp();
   const [mobileNav, setMobileNav] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const destino = resolver(route);
@@ -58,6 +59,8 @@ function Shell() {
 
   if (!seccion || !etiqueta) return null;
   const trail = ['CloudOps Copilot', etiqueta.dominio, etiqueta.seccion];
+  if (meLoaded && sinPerfil(me)) return <SinPerfil upn={me?.upn ?? ''} />;
+  const permitida = !me?.access?.limited || ve(seccion);
 
   return (
     <div className="shell">
@@ -68,6 +71,9 @@ function Shell() {
         <main className="content">
           <SectionBoundary name={etiqueta.seccion} key={seccion}>
             <Suspense fallback={<Loading />}>
+            {!meLoaded ? <Loading /> : !permitida ? (
+              <Card><Empty title="Tu perfil no incluye esta sección">Si la necesitas, pídesela a quien administra la plataforma.</Empty></Card>
+            ) : (<>
             {seccion === 'inicio/resumen' && <AzureGuard><OverviewPage /></AzureGuard>}
             {seccion === 'activos/servicios' && <ServicesPage slug={sub} onServicio={(s) => navigate(s ? `activos/servicios/${s}` : 'activos/servicios')} onRecurso={(u) => navigate(`activos/recursos/${encodeURIComponent(u)}`)} onIncidente={(i) => navigate(`operacion/incidentes/${i}`)} />}
             {seccion === 'activos/recursos' && <ResourcesPage uid={sub} onRecurso={(u) => navigate(u ? `activos/recursos/${encodeURIComponent(u)}` : 'activos/recursos')} onGo={navigate} />}
@@ -93,6 +99,7 @@ function Shell() {
             {seccion === 'plataforma/cuentas' && <AdminPage view="cuentas" />}
             {seccion === 'plataforma/auditoria' && <AdminPage view="actividad" />}
             {seccion === 'plataforma/estado' && <AdminPage view="plataforma" />}
+            </>)}
             </Suspense>
           </SectionBoundary>
         </main>
@@ -101,6 +108,20 @@ function Shell() {
       {syncOpen && <SyncDialog onClose={() => setSyncOpen(false)} />}
       <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}
+      </div>
+    </div>
+  );
+}
+
+/** Asignado a la aplicación pero sin área ni equipo: no ve datos. */
+function SinPerfil({ upn }: { upn: string }) {
+  return (
+    <div className="center-screen">
+      <div className="stack" style={{ alignItems: 'center', maxWidth: 420, textAlign: 'center' }}>
+        <div className="brand-mark" style={{ width: 40, height: 40, borderRadius: 10 }}><Cloud size={20} /></div>
+        <h1 className="page-title" style={{ fontSize: 18 }}>Tu cuenta no tiene un perfil asignado</h1>
+        <span className="secondary">Entraste como {upn}. Pide acceso a quien administra la plataforma: con tu área o tu equipo verás lo que te corresponde.</span>
+        <button className="btn" onClick={() => void logout()}>Cerrar sesión</button>
       </div>
     </div>
   );

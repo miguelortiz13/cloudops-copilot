@@ -19,7 +19,7 @@ export function appState(role: Role = 'administrador', over: Partial<AppState> =
     scope: [], scopeKey: 'all', azureNone: false, accountScope: [], accountKey: 'all', inScope: () => true,
     theme: 'light', setTheme: vi.fn(), toast: vi.fn(), toasts: [],
     dockOpen: false, setDockOpen: vi.fn(), dockAgent: 'inventory', setDockAgent: vi.fn(), askAgent: vi.fn(),
-    pendingQuestion: null, me: usuario, can: (r: Role) => usuario.permissions[r],
+    pendingQuestion: null, me: usuario, meLoaded: true, can: (r: Role) => usuario.permissions[r], ve: () => true,
     ...over,
   };
 }

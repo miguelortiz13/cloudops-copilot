@@ -3,9 +3,10 @@
 # ---------------------------------------------------------------------------
 #
 # Un grupo de seguridad por área y uno por equipo. Estar en un grupo de estos
-# NO da acceso: para entrar hace falta estar asignado a las apps (identity.tf),
-# y los miembros se asignarán cuando el backend aplique el perfil y el alcance.
-# Asignarlos antes les daría el rol Lector, que hoy ve todo.
+# NO da acceso: para entrar hace falta estar asignado a las apps. Con
+# profiles_enabled el API filtra por perfil y, después, se asignan los miembros.
+# Asignarlos antes les daría el rol Lector, que sin perfiles ve todo: por eso
+# las asignaciones dependen del API ya actualizado.
 
 locals {
   areas = {
@@ -35,4 +36,38 @@ resource "azuread_group" "team" {
   security_enabled = true
   owners           = [data.azuread_client_config.current.object_id]
   members          = each.value.members
+}
+
+locals {
+  profiles_env = var.profiles_enabled ? {
+    AUTHZ_AREAS = jsonencode({ for a, g in azuread_group.area : g.object_id => a })
+    AUTHZ_TEAMS = jsonencode({ for n, g in azuread_group.team : g.object_id => {
+      name       = n
+      projects   = var.teams[n].projects
+      accounts   = var.teams[n].accounts
+      namespaces = var.teams[n].namespaces
+    } })
+  } : {}
+
+  # Quien ya entra por su rol (identity.tf) no se asigna dos veces.
+  profile_users = var.profiles_enabled ? setsubtract(
+    toset(flatten(concat(values(var.area_members), [for t in values(var.teams) : t.members]))),
+    toset(local.allowed_users),
+  ) : toset([])
+}
+
+resource "azuread_app_role_assignment" "profile_api" {
+  for_each            = local.profile_users
+  app_role_id         = random_uuid.app_role["Reader"].result
+  principal_object_id = each.key
+  resource_object_id  = azuread_service_principal.api.object_id
+  depends_on          = [module.api]
+}
+
+resource "azuread_app_role_assignment" "profile_spa" {
+  for_each            = local.profile_users
+  app_role_id         = "00000000-0000-0000-0000-000000000000"
+  principal_object_id = each.key
+  resource_object_id  = azuread_service_principal.spa.object_id
+  depends_on          = [module.api]
 }

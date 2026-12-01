@@ -20,7 +20,7 @@ export function Sidebar({ active, mobileOpen, onNavigate }: {
   mobileOpen: boolean;
   onNavigate: () => void;
 }) {
-  const { can } = useApp();
+  const { me, ve } = useApp();
   const [plegados, setPlegados] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(PLEGADOS) || '[]'); } catch { return []; }
   });
@@ -39,7 +39,7 @@ export function Sidebar({ active, mobileOpen, onNavigate }: {
         </div>
       </div>
       <nav className="nav" aria-label="Secciones">
-        {NAV.map((g) => {
+        {NAV.filter((g) => !me?.access?.limited || g.items.some((it) => ve(it.id, it.role))).map((g) => {
           // El grupo de la sección abierta nunca se pliega: siempre se ve dónde estás.
           const abierto = !plegados.includes(g.id) || active.startsWith(`${g.id}/`);
           return (
@@ -47,7 +47,7 @@ export function Sidebar({ active, mobileOpen, onNavigate }: {
             <button type="button" className="nav-group-label" aria-expanded={abierto} onClick={() => alternar(g.id)}>
               {g.group}<ChevronDown size={12} aria-hidden="true" />
             </button>
-            {abierto && g.items.filter((it) => !it.role || can(it.role)).map((it) => (
+            {abierto && g.items.filter((it) => (me?.access?.limited ? ve(it.id, it.role) : !it.role || Boolean(me?.permissions[it.role]))).map((it) => (
               <a
                 key={it.id}
                 href={`#/${it.id}`}
@@ -241,8 +241,8 @@ export function Topbar({ trail, onMenu, onSync }: { trail: string[]; onMenu: () 
         <button
           className="btn"
           onClick={onSync}
-          disabled={!can('operador')}
-          title={can('operador') ? 'Ejecutar el pipeline de inventario' : 'Requiere el rol Operador'}
+          disabled={!can('operador', 'activos/inventario')}
+          title={can('operador', 'activos/inventario') ? 'Ejecutar el pipeline de inventario' : 'Requiere el rol Operador'}
         >
           <RefreshCw size={14} /> Sincronizar
         </button>
@@ -327,7 +327,7 @@ interface Message {
 const now = () => new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 
 export function AgentDock() {
-  const { dockOpen, setDockOpen, dockAgent, setDockAgent, pendingQuestion, scope, can } = useApp();
+  const { dockOpen, setDockOpen, dockAgent, setDockAgent, pendingQuestion, scope, can, ve } = useApp();
   const [histories, setHistories] = useState<Record<AgentType, Message[]>>({
     inventory: [], finops: [], secops: [], k8s: [],
   });
@@ -381,9 +381,9 @@ export function AgentDock() {
           <button className="btn btn-ghost btn-icon" onClick={() => setDockOpen(false)} aria-label="Cerrar"><X size={16} /></button>
         </div>
         <div className="segmented" role="tablist" aria-label="Agente">
-          {AGENTS.map((a) => {
+          {AGENTS.filter((a) => a.id !== 'k8s' || ve('activos/kubernetes')).map((a) => {
             // El agente de Kubernetes ejecuta comandos en el clúster: solo operadores.
-            const bloqueado = a.id === 'k8s' && !can('operador');
+            const bloqueado = a.id === 'k8s' && !can('operador', 'activos/kubernetes');
             return (
               <button
                 key={a.id}
