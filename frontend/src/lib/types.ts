@@ -12,6 +12,9 @@ export interface Me {
   /** De dónde sale el rol: grupo de seguridad, app role o por defecto. */
   role_source?: 'grupo' | 'app_role' | 'por_defecto' | 'sin_autenticacion' | 'perfil';
   /** Perfil por área y equipo (fase 8.1); sin él o sin `limited`, rige el rol. */
+  /** Perfil que un administrador está previsualizando, y los que puede elegir ("Ver como"). */
+  viewing_as?: string | null;
+  view_as_options?: string[];
   access?: { limited: boolean; domains: Record<string, Role>; sections: Record<string, Role>; profiles: string[]; teams: string[] };
 }
 

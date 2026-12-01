@@ -242,6 +242,50 @@ def test_un_token_mcp_ve_lo_de_su_perfil(cliente):
     assert [h["name"] for h in rpc(huerfano, "tools/list")["tools"]] == ["buscar_conocimiento"]
 
 
+def test_ver_como_muestra_lo_mismo_que_el_perfil_y_solo_lee(cliente, monkeypatch):
+    como = lambda quien, perfil: {**cliente.como(quien), "X-Ver-Como": perfil}  # noqa: E731
+    sin_cache = lambda d: {k: v for k, v in d.items() if k != "source"} if isinstance(d, dict) else d  # noqa: E731
+    h = como("admin", "equipo:nexpos")
+    for m, r in rutas():
+        if m == "GET" and r not in ("/api/me", "/api/inicio/pendientes"):  # los pendientes son del actor
+            p = {"params": {"uid": "azure:n"}} if r.endswith("ficha") else {}
+            real, visto = cliente.get(r, headers=cliente.como("nexpos"), **p), cliente.get(r, headers=h, **p)
+            assert (visto.status_code, AJENO in visto.text) == (real.status_code, False), r
+            if visto.status_code == 200 and "json" in visto.headers.get("content-type", ""):
+                assert sin_cache(visto.json()) == sin_cache(real.json()), r
+    assert AJENO not in cliente.get("/api/inicio/pendientes", headers=h).text
+    me = cliente.get("/api/me", headers=h).json()
+    assert (me["viewing_as"], me["access"]["teams"], me["view_as_options"]) == ("equipo:nexpos", ["nexpos"], [])
+    assert me["upn"] == "admin@x"  # sigue siendo quien es: la auditoría lo nombra
+    assert "equipo:nexpos" in cliente.get("/api/me", headers=cliente.como("admin")).json()["view_as_options"]
+    # Ni siquiera un perfil que puede escribir deja escribir; el chat sí, para comprobar su aislamiento.
+    for m, r in rutas():
+        if not acceso.es_lectura(m, r):
+            assert cliente.request(m, r, headers=como("admin", "area:plataforma"), json={}).status_code == 403, (m, r)
+    assert cliente.post("/api/chat", headers=h, json={"message": "¿qué hay?"}).status_code == 503  # llega al chat limitado
+    assert cliente.post("/api/incidents/2/status", headers=como("admin", "area:soporte"), json={"status": "reconocido"}).status_code == 403
+    assert "solo lectura" in cliente.post("/api/sync", headers=como("admin", "area:plataforma"), json={}).json()["detail"]
+    with db.session_scope() as s:
+        from app.db.models import AuditLog
+        vistas = [(a.actor, a.target) for a in s.query(AuditLog).filter(AuditLog.action == "acceso.ver_como")]
+    assert vistas == [("admin@x", "equipo:nexpos")]
+
+
+def test_solo_un_administrador_puede_ver_como_otro(cliente, monkeypatch):
+    for quien in ("plataforma", "nexpos", "nadie"):
+        for ruta in ("/api/me", "/api/findings", "/api/costos/alertas"):
+            r = cliente.get(ruta, headers={**cliente.como(quien), "X-Ver-Como": "area:direccion"})
+            assert r.status_code == 403, (quien, ruta)
+        assert cliente.get("/api/me", headers=cliente.como(quien)).json()["view_as_options"] == []
+    monkeypatch.setenv("AUTHZ_GROUP_OPERATOR", "g-sspm")
+    assert cliente.get("/api/me", headers={**cliente.como("sspm"), "X-Ver-Como": "area:finops"}).status_code == 403  # operador no basta
+    assert cliente.get("/api/me", headers={**cliente.como("admin"), "X-Ver-Como": "equipo:otro"}).status_code == 403
+    monkeypatch.delenv("AUTHZ_AREAS")
+    monkeypatch.delenv("AUTHZ_TEAMS")
+    assert cliente.get("/api/me", headers=cliente.como("admin")).json()["view_as_options"] == []
+    assert cliente.get("/api/me", headers={**cliente.como("admin"), "X-Ver-Como": "area:finops"}).status_code == 403
+
+
 def test_apagado_rige_el_rol_de_siempre_y_mal_escrito_no_abre_nada(cliente, monkeypatch):
     monkeypatch.delenv("AUTHZ_AREAS")
     monkeypatch.delenv("AUTHZ_TEAMS")

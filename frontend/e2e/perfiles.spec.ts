@@ -55,3 +55,22 @@ test.describe('sin perfil', () => {
     await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
   });
 });
+
+test.describe('ver como', () => {
+  test.use({ overrides: { 'GET /api/me': () => ({ ...fx.me(), view_as_options: ['area:finops', 'equipo:nexpos'] }) } });
+
+  test('un administrador entra y sale, y el aviso lo recuerda', async ({ page }) => {
+    await abrir(page, 'activos/recursos', 'Recursos');
+    await page.getByLabel('Ver como').selectOption('equipo:nexpos');
+    const aviso = page.getByRole('status').filter({ hasText: 'Estás viendo como equipo nexpos' });
+    await expect(aviso).toBeVisible();
+    await expect(page).toHaveURL(/#\/inicio\/resumen$/);
+    await aviso.getByRole('button', { name: 'Salir' }).click();
+    await expect(aviso).toHaveCount(0);
+  });
+});
+
+test('sin opciones no se ofrece ver como', async ({ page }) => {
+  await abrir(page, 'inicio/resumen', 'Resumen');
+  await expect(page.getByLabel('Ver como')).toHaveCount(0);
+});

@@ -65,7 +65,7 @@ app.add_middleware(
     allow_credentials=True,
     # PUT (ajustes) y DELETE (silencios) también: sin ellos, el navegador bloquea esas acciones del panel.
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Ver-Como"],
 )
 
 for modulo in (k8s, finops, secops, inventory, iac, sync, teams, recommendations, chat, admin, history, compliance, me,
