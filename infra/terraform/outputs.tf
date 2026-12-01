@@ -72,6 +72,14 @@ output "role_groups" {
   value       = { for k, g in azuread_group.role : k => { name = g.display_name, object_id = g.object_id } }
 }
 
+output "profile_groups" {
+  description = "Grupos de Entra ID por área y por equipo."
+  value = {
+    areas = { for k, g in azuread_group.area : k => g.object_id }
+    teams = { for k, g in azuread_group.team : k => g.object_id }
+  }
+}
+
 output "aws_reader_role_arn" {
   description = "Rol de AWS que asume la identidad administrada (vacío sin AWS)."
   value       = local.aws_enabled ? module.aws_onboarding[0].role_arn : null

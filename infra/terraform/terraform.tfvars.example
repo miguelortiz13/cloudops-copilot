@@ -48,6 +48,12 @@ showback_tags  = ["Project", "Environment"]
 #   Reader   = []
 # }
 
+# Perfiles por área y equipos (profiles.tf). Object ids: nunca correos ni ids reales en el repositorio.
+# area_members = { soporte = ["00000000-0000-0000-0000-000000000000"] }
+# teams = {
+#   tienda = { members = ["00000000-0000-0000-0000-000000000000"], projects = ["tienda"], namespaces = ["lab/boutique"] }
+# }
+
 # AWS (opcional, fase 2): cuenta que observa la plataforma. La identidad
 # administrada entra por federación OIDC, sin llaves (aws.tf). El apply necesita
 # una sesión de AWS: AWS_PROFILE=<perfil SSO> terraform apply.
