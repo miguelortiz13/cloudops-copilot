@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, FileText, Send } from 'lucide-react';
-import { download, get, post, downloadUrl } from '../../lib/api';
+import { download, get, post } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
 import type { Snapshot } from '../../lib/types';
 import { useApp } from '../../state/hooks';
@@ -79,6 +79,9 @@ export function ReportsPage({ onSync }: { onSync: () => void }) {
     try { localStorage.setItem('teamsWebhookUrl', v); } catch { /* almacenamiento no disponible */ }
   };
 
+  const bajar = (filename: string) => download(`/api/inventory/download/${encodeURIComponent(filename)}`, undefined, filename)
+    .catch((e) => toast(`No se pudo descargar ${filename}: ${e instanceof Error ? e.message : String(e)}`));
+
   const send = async () => {
     setSending(true);
     setResult(null);
@@ -111,7 +114,7 @@ export function ReportsPage({ onSync }: { onSync: () => void }) {
                 <div className="card-title">Azure_IaC_Inventario.xlsx</div>
                 <div className="card-subtitle">Hojas de análisis, priorización, trazabilidad e ISO</div>
               </div>
-              <a className="btn btn-primary" href={downloadUrl('Azure_IaC_Inventario.xlsx')}><Download size={14} /> Descargar</a>
+              <button className="btn btn-primary" onClick={() => bajar('Azure_IaC_Inventario.xlsx')}><Download size={14} /> Descargar</button>
             </div>
           </Card>
           <Card title="Snapshots semanales" flush>
@@ -125,7 +128,7 @@ export function ReportsPage({ onSync }: { onSync: () => void }) {
                         <td className="mono" style={{ fontSize: 12 }}>{s.filename}</td>
                         <td className="secondary">{s.created_at}</td>
                         <td className="num secondary">{(s.size / 1024).toFixed(0)} KB</td>
-                        <td><div className="row-actions"><a className="btn btn-ghost btn-sm btn-icon" href={downloadUrl(s.filename)} aria-label={`Descargar ${s.filename}`}><Download size={14} /></a></div></td>
+                        <td><div className="row-actions"><button className="btn btn-ghost btn-sm btn-icon" onClick={() => bajar(s.filename)} aria-label={`Descargar ${s.filename}`}><Download size={14} /></button></div></td>
                       </tr>
                     ))}
                   </tbody>

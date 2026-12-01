@@ -76,6 +76,3 @@ export async function download(path: string, body: unknown, filename: string): P
 export function scopeQuery(subscriptionIds: string[]): string {
   return subscriptionIds.length ? `?subscriptions=${encodeURIComponent(subscriptionIds.join(','))}` : '';
 }
-
-export const downloadUrl = (filename: string) =>
-  `${API_URL}/api/inventory/download/${encodeURIComponent(filename)}`;
