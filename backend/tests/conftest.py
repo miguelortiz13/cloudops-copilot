@@ -76,6 +76,9 @@ from sqlalchemy.sql import ClauseElement as _ClauseElement
 
 _SQL_SERVER = _mssql.dialect()
 _NO_VALIDO_EN_SQL_SERVER = _re.compile(r"\bIS\s+(NOT\s+)?(0|1|true|false)\b", _re.I)
+# Una condición como valor (`ORDER BY x IS NOT NULL`) tampoco es SQL Server: solo vale dentro de un CASE.
+_CASE = _re.compile(r"\bCASE\b.*?\bEND\b", _re.I | _re.S)
+_CONDICION_COMO_VALOR = _re.compile(r"\b(ORDER|GROUP)\s+BY\b(?:(?!\b(WHERE|HAVING|SELECT)\b).)*?\bIS\s+(NOT\s+)?NULL\b", _re.I | _re.S)
 
 
 class SqlNoValidoEnSqlServer(AssertionError):
@@ -92,6 +95,8 @@ def verificar_en_sql_server(sentencia) -> None:
     malo = _NO_VALIDO_EN_SQL_SERVER.search(sql)
     if malo:
         raise SqlNoValidoEnSqlServer(f"SQL Server rechaza «{malo.group(0)}» (usa == true()/false()):\n{sql}")
+    if _CONDICION_COMO_VALOR.search(_CASE.sub("", sql)):
+        raise SqlNoValidoEnSqlServer(f"SQL Server no ordena ni agrupa por una condición IS NULL (usa case()):\n{sql}")
 
 
 @_event.listens_for(_Engine, "before_execute")
