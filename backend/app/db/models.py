@@ -359,6 +359,10 @@ class GoldenPathRequest(Base):
     error: Mapped[Optional[str]] = mapped_column(Unicode(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Check `cloudops/guardrails` del PR: el último commit revisado y su resultado.
+    checked_sha: Mapped[Optional[str]] = mapped_column(String(40))
+    check_ok: Mapped[Optional[bool]] = mapped_column()
+    check_detail: Mapped[Optional[str]] = mapped_column(Unicode(300))
 
 
 class Service(Base):

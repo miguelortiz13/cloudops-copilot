@@ -8,6 +8,7 @@ const opciones = (items: unknown[] = [], projects = [{ id: 'nexpos', repo: 'acme
 const SOLICITUD = {
   id: 1, path: 'base-de-datos', project: 'nexpos', name: 'pedidos', reason: 'pedidos en línea', status: 'abierto', requested_by: 'ana@contoso.example',
   created_at: '2026-12-01T12:00:00+00:00', repo: 'acme/nexpos', pr_number: 5, pr_url: 'https://github.com/acme/nexpos/pull/5', cost_usd: 0, error: null,
+  check_ok: true, check_detail: 'Código generado por la plataforma: cumple los guardrails',
 };
 let hechas: unknown[] = [];
 
@@ -36,6 +37,7 @@ test.describe('golden paths', () => {
     await page.getByRole('button', { name: 'Revisar' }).click();
     await page.getByRole('button', { name: 'Abrir el PR en acme/nexpos' }).click();
     await expect(page.getByRole('link', { name: '#5' })).toHaveAttribute('href', 'https://github.com/acme/nexpos/pull/5');
+    await expect(page.getByText('Guardrails: cumple')).toBeVisible();
     expect(api.lastBody('POST /api/activos/golden-paths')).toEqual({ path: 'base-de-datos', project: 'nexpos', name: 'pedidos', size_gb: null, reason: 'pedidos en línea' });
   });
 

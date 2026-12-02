@@ -7,10 +7,11 @@ import { Badge, Card, Empty, ErrorState, Loading, Notice, PageHeader, Section, S
 interface Solicitud {
   id: number; path: string; project: string; name: string; reason: string; status: 'creando' | 'abierto' | 'fusionado' | 'cerrado' | 'error';
   requested_by: string; created_at: string; repo: string; pr_number: number | null; pr_url: string | null; cost_usd: number; error: string | null;
+  check_ok?: boolean | null; check_detail?: string | null;
 }
 interface Opciones {
   configured: boolean; paths: { id: string; label: string; description: string }[]; sizes_gb: number[]; items: Solicitud[];
-  projects: { id: string; repo: string; base: string; environment: string; private: boolean }[];
+  projects: { id: string; repo: string; base: string; environment: string; private: boolean; paths?: string[] }[];
 }
 interface Vista {
   file: string; code: string; guardrails: { label: string; ok: boolean; detail: string }[]; ok: boolean; cost_usd: number; repo: string; base: string; owner: string;
@@ -29,6 +30,8 @@ function Formulario({ o, onPedido }: { o: Opciones; onPedido: (s: Solicitud) => 
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const p = o.projects.find((x) => x.id === project)!;
+  // Cada proyecto ofrece lo que su configuración permite (el servicio necesita su entorno de Container Apps).
+  const caminos = o.paths.filter((x) => !p.paths || p.paths.includes(x.id));
   const size = path === 'almacenamiento' ? gb : null;
   // Lo que se revisó deja de valer al cambiar cualquier dato del código.
   const cambiar = <T,>(set: (v: T) => void) => (v: T) => { set(v); setVista(null); setError(null); };
@@ -57,12 +60,16 @@ function Formulario({ o, onPedido }: { o: Opciones; onPedido: (s: Solicitud) => 
         <div className="grid grid-2" style={{ gap: 12 }}>
           <label className="field">Qué necesitas
             <select className="select" value={path} onChange={(e) => cambiar(setPath)(e.target.value)}>
-              {o.paths.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              {caminos.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
             </select>
             <span className="hint">{o.paths.find((x) => x.id === path)?.description}</span>
           </label>
           <label className="field">Proyecto
-            <select className="select" value={project} onChange={(e) => cambiar(setProject)(e.target.value)}>
+            <select className="select" value={project} onChange={(e) => {
+              const otro = o.projects.find((x) => x.id === e.target.value);
+              if (otro?.paths && !otro.paths.includes(path)) setPath(otro.paths[0]);
+              cambiar(setProject)(e.target.value);
+            }}>
               {o.projects.map((x) => <option key={x.id} value={x.id}>{x.id}</option>)}
             </select>
           </label>
@@ -142,7 +149,12 @@ export function GoldenPathsPage() {
                           <td><div>{s.requested_by}</div><div className="secondary">{s.reason} · {dateTime(s.created_at)}</div></td>
                           <td className="num">{money(s.cost_usd, 'USD')}</td>
                           <td><Badge>{ESTADO[s.status]}</Badge>{s.error && <div className="secondary">{s.error}</div>}</td>
-                          <td>{s.pr_url && <a href={s.pr_url} target="_blank" rel="noreferrer">#{s.pr_number}</a>}</td>
+                          <td>
+                            {s.pr_url && <a href={s.pr_url} target="_blank" rel="noreferrer">#{s.pr_number}</a>}
+                            {s.status === 'abierto' && s.check_ok != null && (
+                              <div className="secondary" title={s.check_detail ?? undefined}>{s.check_ok ? 'Guardrails: cumple' : 'Guardrails: no cumple'}</div>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
