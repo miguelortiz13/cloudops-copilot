@@ -27,6 +27,7 @@ const ServicesPage = lazy(() => import('./modules/assets/ServicesPage').then((m)
 const SlosPage = lazy(() => import('./modules/incidents/SlosPage').then((m) => ({ default: m.SlosPage })));
 const NotificationsPage = lazy(() => import('./modules/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const ResourcesPage = lazy(() => import('./modules/assets/ResourcesPage').then((m) => ({ default: m.ResourcesPage })));
+const GoldenPathsPage = lazy(() => import('./modules/assets/GoldenPathsPage').then((m) => ({ default: m.GoldenPathsPage })));
 const DriftPage = lazy(() => import('./modules/assets/DriftPage').then((m) => ({ default: m.DriftPage })));
 const CostAlertsPage = lazy(() => import('./modules/finops/CostAlertsPage').then((m) => ({ default: m.CostAlertsPage })));
 const AiPage = lazy(() => import('./modules/ai/AiPage').then((m) => ({ default: m.AiPage })));
@@ -78,6 +79,7 @@ function Shell() {
             {seccion === 'inicio/resumen' && <AzureGuard><OverviewPage /></AzureGuard>}
             {seccion === 'activos/servicios' && <ServicesPage slug={sub} onServicio={(s) => navigate(s ? `activos/servicios/${s}` : 'activos/servicios')} onRecurso={(u) => navigate(`activos/recursos/${encodeURIComponent(u)}`)} onIncidente={(i) => navigate(`operacion/incidentes/${i}`)} />}
             {seccion === 'activos/recursos' && <ResourcesPage uid={sub} onRecurso={(u) => navigate(u ? `activos/recursos/${encodeURIComponent(u)}` : 'activos/recursos')} onGo={navigate} />}
+            {seccion === 'activos/pedir' && <GoldenPathsPage />}
             {seccion === 'activos/inventario' && <AzureGuard><InventoryPage /></AzureGuard>}
             {seccion === 'activos/iac' && <AzureGuard><IacPage /></AzureGuard>}
             {seccion === 'activos/drift' && <DriftPage onRecurso={(u) => navigate(`activos/recursos/${encodeURIComponent(u)}`)} />}

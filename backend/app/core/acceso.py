@@ -67,10 +67,13 @@ RUTAS_DE_EQUIPO: List[Tuple[str, str, str]] = [
     ("POST", r"/api/inicio/pendientes/priorizar", "inicio"),
     ("GET", r"/api/activos/(recursos|ficha|servicios(/[a-z0-9-]+)?)", "activos"),
     ("POST", r"/api/activos/ficha/explicacion", "activos"),
+    # Pedir no cambia nada en la nube: abre un PR en el repositorio de su proyecto.
+    ("GET", r"/api/activos/golden-paths(/vista)?", "activos"),
+    ("POST", r"/api/activos/golden-paths", "activos"),
     ("GET", r"/api/findings(/\d+/events)?", "riesgo"),
     ("GET", r"/api/incidents(/\d+|/stats)?", "operacion"),
 ]
-SECCIONES_DE_EQUIPO = ("inicio/resumen", "activos/servicios", "activos/recursos", "riesgo/hallazgos", "operacion/incidentes")
+SECCIONES_DE_EQUIPO = ("inicio/resumen", "activos/servicios", "activos/recursos", "activos/pedir", "riesgo/hallazgos", "operacion/incidentes")
 
 
 @dataclass(frozen=True)

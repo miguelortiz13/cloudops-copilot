@@ -339,6 +339,28 @@ class IncidentAction(Base):
     done_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
+class GoldenPathRequest(Base):
+    """Infraestructura pedida desde el panel (fase 8.3, plan 13) y el PR que la propone en el repositorio del proyecto."""
+
+    __tablename__ = "golden_path_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    path: Mapped[str] = mapped_column(String(40))
+    project: Mapped[str] = mapped_column(Unicode(120), index=True)
+    name: Mapped[str] = mapped_column(String(20))
+    size_gb: Mapped[Optional[int]] = mapped_column()
+    reason: Mapped[str] = mapped_column(Unicode(500))
+    status: Mapped[str] = mapped_column(String(20))  # creando, abierto, fusionado, cerrado o error
+    requested_by: Mapped[str] = mapped_column(Unicode(320))
+    repo: Mapped[str] = mapped_column(String(200))
+    pr_number: Mapped[Optional[int]] = mapped_column()
+    pr_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    cost_usd: Mapped[float] = mapped_column(Float)
+    error: Mapped[Optional[str]] = mapped_column(Unicode(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Service(Base):
     """
     Servicio del catálogo (fase 8.2, plan 13): quién es su dueño y cómo se reconoce lo suyo (tag Project de los

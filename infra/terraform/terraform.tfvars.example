@@ -54,6 +54,10 @@ showback_tags  = ["Project", "Environment"]
 #   tienda = { members = ["00000000-0000-0000-0000-000000000000"], projects = ["tienda"], namespaces = ["lab/boutique"] }
 # }
 
+# Golden paths (docs/modules/golden-paths.md). La clave va en TF_VAR_github_app_private_key, nunca en un archivo.
+# github_app_id = "000000"
+# golden_paths  = { tienda = { repo = "acme/tienda", base = "main", location = "eastus2" } }
+
 # AWS (opcional, fase 2): cuenta que observa la plataforma. La identidad
 # administrada entra por federación OIDC, sin llaves (aws.tf). El apply necesita
 # una sesión de AWS: AWS_PROFILE=<perfil SSO> terraform apply.

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Role } from '../lib/types';
 import {
   Activity, BellOff, Blocks, Gauge, BellRing, Boxes, GitCompareArrows, Layers, Megaphone, CircleDollarSign, ClipboardCheck, Container, FileCode2, FileSpreadsheet, History, LayoutGrid,
-  Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
+  PackagePlus, Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
 } from 'lucide-react';
 
 /**
@@ -20,6 +20,7 @@ export const NAV: { group: string; id: string; items: { id: string; label: strin
     items: [
       { id: 'activos/servicios', label: 'Servicios', icon: <Blocks size={16} /> },
       { id: 'activos/recursos', label: 'Recursos', icon: <Layers size={16} /> },
+      { id: 'activos/pedir', label: 'Pedir infraestructura', icon: <PackagePlus size={16} /> },
       { id: 'activos/inventario', label: 'Inventario Azure', icon: <Boxes size={16} /> },
       { id: 'activos/iac', label: 'IaC y Terraform', icon: <FileCode2 size={16} /> },
       { id: 'activos/drift', label: 'Drift de Terraform', icon: <GitCompareArrows size={16} /> },

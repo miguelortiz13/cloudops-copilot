@@ -9,7 +9,8 @@ from app import llm
 from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.db import engine as db
-from app.dominios.activos import catalogo, servicio
+from app.dominios.activos import catalogo, golden_paths, servicio
+from app.services import github_app
 from app.llm.limits import exigir_cupo
 
 router = APIRouter(tags=["activos"])
@@ -142,3 +143,50 @@ def borrar_servicio(slug: str, usuario: Usuario = requiere("operador")):
         raise HTTPException(status_code=404, detail="No existe ese servicio.")
     auditar(usuario, "servicio.borrar", objetivo=slug)
     return {"deleted": slug}
+
+
+class Pedido(BaseModel):
+    path: str = Field(max_length=40)
+    project: str = Field(max_length=120)
+    name: str = Field(max_length=20)
+    size_gb: Optional[int] = None
+    reason: str = Field(min_length=5, max_length=500)
+
+
+def _exigir_proyecto(usuario: Usuario, proyecto: str) -> None:
+    if not golden_paths.puede_pedir(usuario, proyecto):
+        raise HTTPException(status_code=403, detail="Solo el equipo del proyecto o quien gestiona activos puede pedir infraestructura para él.")
+
+
+@router.get("/api/activos/golden-paths")
+def ver_golden_paths(usuario: Usuario = requiere("lector")):
+    """Qué puede pedir quien consulta, y las solicitudes de su alcance con el estado de su PR."""
+    _con_base()
+    golden_paths.actualizar()
+    return {**golden_paths.opciones(usuario), "items": golden_paths.listar(usuario.alcance)}
+
+
+@router.get("/api/activos/golden-paths/vista")
+def vista_golden_path(path: str, project: str, name: str, size_gb: Optional[int] = None, usuario: Usuario = requiere("lector")):
+    """El Terraform que se propondría, con sus guardrails. No escribe nada."""
+    _exigir_proyecto(usuario, project)
+    try:
+        return golden_paths.generar(path, project, name, size_gb, None, usuario.actor)
+    except golden_paths.PedidoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/activos/golden-paths", status_code=201)
+def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
+    """Abre el PR en el repositorio del proyecto. Un fallo de GitHub queda en la solicitud."""
+    _con_base()
+    _exigir_proyecto(usuario, body.project)
+    if not github_app.configurado():
+        raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
+    try:
+        r = golden_paths.pedir(usuario, body.path, body.project, body.name, body.size_gb, body.reason.strip())
+    except golden_paths.PedidoInvalido as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    auditar(usuario, "golden_path.pedir", objetivo=r["pr_url"] or f"{body.project}/{body.name}",
+            detalle={"solicitud": r["id"], "path": body.path, "motivo": body.reason}, resultado="error" if r["error"] else "ok")
+    return r

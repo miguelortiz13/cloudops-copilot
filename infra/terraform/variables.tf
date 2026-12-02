@@ -192,6 +192,41 @@ variable "gemini_api_key" {
   sensitive   = true
 }
 
+variable "github_app_id" {
+  description = "ID de la GitHub App de los golden paths (fase 8.3)."
+  type        = string
+  default     = ""
+}
+
+variable "github_app_private_key" {
+  description = "Clave privada (PEM) de la GitHub App. Vacía = los golden paths solo muestran el Terraform."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "golden_paths" {
+  description = <<-EOT
+    Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR, su rama base, entorno y
+    regiones. private = true solo si el repositorio lo es: entonces la tag Owner lleva el correo de quien pide.
+  EOT
+  type = map(object({
+    repo          = string
+    base          = optional(string, "main")
+    environment   = optional(string, "prod")
+    location      = string
+    sql_location  = optional(string)
+    branch_prefix = optional(string, "feature/")
+    private       = optional(bool, false)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for n, p in var.golden_paths : can(regex("^[a-z][a-z0-9]{1,14}$", n)) && can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", p.repo))])
+    error_message = "Cada proyecto lleva un nombre en minúsculas sin guiones y repo con el formato dueño/repositorio."
+  }
+}
+
 variable "gemini_model" {
   description = "Modelo de Gemini."
   type        = string
