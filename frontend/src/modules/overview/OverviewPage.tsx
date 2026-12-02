@@ -39,7 +39,7 @@ function InicioDePerfil() {
         {!domains.inicio && (
           <Card title="Tu equipo" subtitle="Todo lo que ves aquí es de tu equipo">
             <div className="row-actions">
-              {[['activos/servicios', 'Servicios'], ['activos/recursos', 'Recursos'], ['riesgo/hallazgos', 'Hallazgos'], ['operacion/incidentes', 'Incidentes']]
+              {[['activos/servicios', 'Servicios'], ['activos/recursos', 'Recursos'], ['activos/pedir', 'Pedir infraestructura'], ['riesgo/hallazgos', 'Hallazgos'], ['operacion/incidentes', 'Incidentes']]
                 .filter(([id]) => ve(id)).map(([id, label]) => <Go key={id} to={id} label={label} />)}
             </div>
           </Card>

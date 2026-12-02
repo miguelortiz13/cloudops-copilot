@@ -54,6 +54,7 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/inventory/health': () => ({ azureConnected: true }),
     'GET /api/inventory/subscriptions': () => fx.subscriptions,
     'GET /api/accounts': () => fx.cloudAccounts,
+    'GET /api/activos/golden-paths': () => ({ configured: false, paths: [], projects: [], sizes_gb: [], items: [] }),
     'POST /api/inventory/summary': () => fx.inventorySummary,
     'POST /api/inventory/tag-compliance': () => fx.tagCompliance,
     'POST /api/inventory/history': () => fx.inventoryHistory,

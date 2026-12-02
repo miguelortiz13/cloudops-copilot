@@ -1,0 +1,189 @@
+"""Golden paths (fase 8.3): quién puede pedir, qué código sale y qué se envía a GitHub. GitHub nunca se llama de verdad."""
+
+import base64
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import conftest  # noqa: E402,F401  (aisla las pruebas del .env local)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.core import ajustes, config  # noqa: E402
+from app.db import engine as db  # noqa: E402
+from app.db.models import AuditLog, Base, GoldenPathRequest  # noqa: E402
+from app.dominios.activos import golden_paths  # noqa: E402
+from app.services import auth, github_app  # noqa: E402
+
+PROYECTOS = {"nexpos": {"repo": "acme/nexpos", "base": "master", "location": "eastus2", "sql_location": "centralus"},
+             "sspm": {"repo": "acme/sspm", "location": "westus2", "branch_prefix": "fix/", "private": True}}
+PEDIDO = {"path": "base-de-datos", "project": "nexpos", "name": "orders", "reason": "pedidos en línea"}
+
+
+class GitHub:
+    """Responde como el API de GitHub y anota lo que se le pide."""
+
+    def __init__(self):
+        self.llamadas, self.fallar, self.existe, self.privado, self.pr = [], None, False, False, {"state": "open"}
+
+    def __call__(self, metodo, ruta, token, cuerpo=None):
+        self.llamadas.append((metodo, ruta, token, cuerpo))
+        if self.fallar and (metodo, self.fallar) == (metodo, ruta.split("?")[0]) and metodo in ("POST", "PUT"):
+            raise github_app.ErrorGitHub("GitHub respondió 422: no", 422)
+        if ruta.endswith("/installation"):
+            return {"id": 7}
+        if ruta.endswith("/access_tokens"):
+            return {"token": "inst"}
+        if metodo == "GET" and "/contents/" in ruta:
+            if self.existe:
+                return {"sha": "x"}
+            raise github_app.ErrorGitHub("GitHub respondió 404", 404)
+        if "/git/ref/heads/" in ruta:
+            return {"object": {"sha": "abc"}}
+        if metodo == "POST" and ruta.endswith("/pulls"):
+            return {"number": 5, "html_url": "https://github.com/acme/nexpos/pull/5"}
+        return self.pr if "/pulls/" in ruta else {"private": self.privado}
+
+    def cuerpo(self, metodo, fin):
+        return next(c for m, r, _, c in self.llamadas if m == metodo and fin in r)
+
+
+@pytest.fixture
+def cliente(tmp_path, monkeypatch):
+    from app.main import app
+
+    monkeypatch.setattr(config, "DATABASE_URL", f"sqlite:///{tmp_path / 'g.db'}")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps(PROYECTOS))
+    monkeypatch.setenv("GITHUB_APP_ID", "1")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "clave")
+    monkeypatch.setenv("AUTHZ_GROUP_ADMIN", "g-admin")
+    monkeypatch.setenv("AUTHZ_AREAS", json.dumps({f"g-{a}": a for a in ("soporte", "plataforma", "finops", "direccion")}))
+    monkeypatch.setenv("AUTHZ_TEAMS", json.dumps({f"g-{t}": {"name": t, "projects": [t]} for t in ("nexpos", "sspm")}))
+    monkeypatch.setattr(auth, "validate_token", lambda t: {
+        "oid": t, "name": t, "preferred_username": f"{t}@x.com", "roles": ["CloudOps.Reader"], "groups": [f"g-{g}" for g in t.split("+")]})
+    original = ajustes.seccion
+    c_tags = ["Project", "Environment", "Owner"]
+    monkeypatch.setattr(ajustes, "seccion", lambda n: {**original(n), "tags_obligatorias": c_tags} if n == "gobierno" else original(n))
+    monkeypatch.setattr(github_app.jwt, "encode", lambda *a, **k: "firma")
+    db.reset_engine()
+    Base.metadata.create_all(db.get_engine())
+    c = TestClient(app)
+    c.github, c.tags = GitHub(), c_tags
+    monkeypatch.setattr(github_app, "_pedir", c.github)
+    c.como = lambda quien: {"Authorization": f"Bearer {quien}"}
+    c.pedir = lambda quien="nexpos", **k: c.post("/api/activos/golden-paths", headers=c.como(quien), json={**PEDIDO, **k})
+    yield c
+    db.reset_engine()
+
+
+def test_un_equipo_pide_una_base_y_el_pr_sale_con_lo_justo(cliente):
+    r = cliente.pedir()
+    assert r.status_code == 201 and r.json()["status"] == "abierto" and r.json()["pr_number"] == 5
+    # El token de la instalación solo alcanza ese repositorio y esos permisos.
+    assert cliente.github.cuerpo("POST", "/access_tokens") == {
+        "repositories": ["nexpos"], "permissions": {"contents": "write", "pull_requests": "write"}}
+    archivo, pr = cliente.github.cuerpo("PUT", "/contents/"), cliente.github.cuerpo("POST", "/pulls")
+    codigo = base64.b64decode(archivo["content"]).decode()
+    assert pr["base"] == "master" and pr["head"] == archivo["branch"] == "feature/golden-path-1-db-orders"
+    assert any(r == "/repos/acme/nexpos/contents/infra/terraform/gp_db_orders.tf" for m, r, *_ in cliente.github.llamadas if m == "PUT")
+    assert codigo.count("?ref=v0.4.0") == 3 and 'location    = "centralus"' in codigo and "owner       = var.owner" in codigo
+    # Repositorio público: ni quién ni por qué.
+    for publicado in (codigo, json.dumps(pr), archivo["message"]):
+        assert "@" not in publicado and "pedidos en línea" not in publicado
+    assert not any("merge" in r for _, r, *_ in cliente.github.llamadas)
+    with db.session_scope() as s:
+        a = s.query(AuditLog).filter(AuditLog.action == "golden_path.pedir").one()
+        assert (a.actor, a.outcome, a.detail["motivo"]) == ("nexpos@x.com", "ok", "pedidos en línea")
+
+
+def test_en_un_repositorio_privado_el_dueno_es_quien_pide_y_si_resulta_publico_no_se_escribe(cliente):
+    r = cliente.pedir("sspm", project="sspm").json()
+    assert r["status"] == "error" and "no lo es" in r["error"]
+    assert not [m for m, ruta, *_ in cliente.github.llamadas if m in ("PUT", "POST") and "access_tokens" not in ruta]
+    cliente.github.privado = True
+    assert cliente.pedir("sspm", project="sspm").json()["status"] == "abierto"
+    assert 'owner       = "sspm@x.com"' in base64.b64decode(cliente.github.cuerpo("PUT", "/contents/")["content"]).decode()
+    assert cliente.github.cuerpo("POST", "/pulls")["head"].startswith("fix/golden-path-")
+
+
+def test_quien_puede_pedir_y_que_solicitudes_ve(cliente):
+    esperado = {"nexpos": 201, "sspm": 403, "soporte": 403, "finops": 403, "direccion": 403, "nadie": 403, "plataforma": 201, "admin": 201,
+                "soporte+nexpos": 400}  # su equipo sí puede; aquí choca con el tope de solicitudes
+    for i, (quien, estado) in enumerate(esperado.items()):
+        assert cliente.pedir(quien, name=f"base{i}").status_code == estado, quien
+        vista = cliente.get("/api/activos/golden-paths/vista", headers=cliente.como(quien), params={**PEDIDO, "name": "otra"})
+        assert vista.status_code == (200 if estado != 403 else 403), quien
+    ver = lambda quien: cliente.get("/api/activos/golden-paths", headers=cliente.como(quien)).json()  # noqa: E731
+    assert len(ver("nexpos")["items"]) == 3 and [p["id"] for p in ver("nexpos")["projects"]] == ["nexpos"]
+    assert ver("sspm")["items"] == [] and [p["id"] for p in ver("sspm")["projects"]] == ["sspm"]
+    assert len(ver("admin")["projects"]) == 2 and ver("soporte")["projects"] == [] and len(ver("soporte")["items"]) == 3
+    r = cliente.post("/api/activos/golden-paths", headers={**cliente.como("admin"), "X-Ver-Como": "equipo:nexpos"}, json=PEDIDO)
+    assert r.status_code == 403  # "Ver como" no pide
+
+
+@pytest.mark.parametrize("cambio", [
+    {"name": 'a"}'}, {"name": "${var.x}"}, {"name": "../x"}, {"name": "Orders"}, {"name": "ab"}, {"name": "abcdefghijk"}, {"name": "orders\n"},
+    {"path": "otra"}, {"path": "almacenamiento"}, {"path": "almacenamiento", "size_gb": 7},
+])
+def test_nada_de_lo_que_se_escribe_llega_al_codigo_sin_validar(cliente, cambio):
+    assert cliente.pedir(**cambio).status_code == 400 and cliente.github.llamadas == []
+
+
+def test_topes_repetidos_y_guardrails(cliente):
+    assert cliente.pedir().status_code == 201
+    assert "en curso con ese nombre" in cliente.pedir().json()["detail"]
+    assert cliente.pedir(path="almacenamiento", size_gb=50).json()["cost_usd"] == 1.0
+    assert cliente.pedir(name="base2").status_code == 201
+    assert "3 solicitudes" in cliente.pedir(name="base3").json()["detail"]
+    cliente.tags.append("DataClass")
+    antes = len(cliente.github.llamadas)
+    r = cliente.pedir("plataforma", project="sspm")
+    assert r.status_code == 400 and "DataClass" in r.json()["detail"] and len(cliente.github.llamadas) == antes
+
+
+def test_un_fallo_de_github_queda_en_la_solicitud_y_no_deja_rama(cliente):
+    cliente.github.fallar = "/repos/acme/nexpos/pulls"
+    r = cliente.pedir()
+    assert r.status_code == 201 and r.json()["status"] == "error" and "422" in r.json()["error"]
+    assert ("DELETE", "/repos/acme/nexpos/git/refs/heads/feature/golden-path-1-db-orders") in [(m, r) for m, r, *_ in cliente.github.llamadas]
+    cliente.github.fallar, cliente.github.existe = None, True
+    assert "Ya existe" in cliente.pedir().json()["error"]
+    cliente.github.existe = False
+    assert cliente.pedir().json()["status"] == "abierto"  # un intento fallido no ocupa el nombre
+
+
+def test_el_estado_del_pr_se_actualiza_sin_preguntar_de_mas(cliente):
+    cliente.pedir()
+    cliente.github.pr = {"state": "closed", "merged_at": "2026-12-02T00:00:00Z"}
+    ver = lambda: cliente.get("/api/activos/golden-paths", headers=cliente.como("nexpos")).json()["items"][0]["status"]  # noqa: E731
+    assert ver() == "abierto"  # recién mirado
+    golden_paths.actualizar(datetime.now(timezone.utc) + timedelta(minutes=3))
+    assert ver() == "fusionado"
+
+
+def test_sin_app_o_con_configuracion_peligrosa_no_se_ofrece(cliente, monkeypatch):
+    malos = {"repo": "acme/x/../y", "location": 'a"b'}, {"repo": "acme/x", "location": "eastus2", "base": "a b"}, {"repo": "acme/x"}, "x"
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({**{f"p{i}": m for i, m in enumerate(malos)}, "Mal": PROYECTOS["nexpos"]}))
+    assert golden_paths.proyectos() == {}
+    monkeypatch.setenv("GOLDEN_PATHS", "{no")
+    assert golden_paths.proyectos() == {}
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps(PROYECTOS))
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "")
+    assert cliente.pedir().status_code == 503
+    assert cliente.get("/api/activos/golden-paths", headers=cliente.como("nexpos")).json()["configured"] is False
+    with db.session_scope() as s:
+        assert s.query(GoldenPathRequest).count() == 0
+
+
+def test_la_clave_invalida_no_filtra_detalles(monkeypatch):
+    monkeypatch.setenv("GITHUB_APP_ID", "1")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "no-es-una-clave")
+    with pytest.raises(github_app.ErrorGitHub) as e:
+        github_app.estado_pr("acme/x", 1)
+    assert "no-es-una-clave" not in str(e.value)

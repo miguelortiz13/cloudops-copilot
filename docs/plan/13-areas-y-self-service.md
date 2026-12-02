@@ -64,7 +64,7 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | **Dueño de los recursos** | Tag **`Owner`** con el correo de quien crea el recurso, **obligatoria**, igual que las demás tags obligatorias en todo lo que se crea | `Owner` entra en *Plataforma → Ajustes → Gobierno → Tags obligatorias* (lo que falta sale como incumplimiento y en la ficha del recurso). Los golden paths la ponen solos con el correo de quien pide. El **alcance de un equipo** son los recursos cuyo `Owner` pertenece al grupo del equipo (más las suscripciones, cuentas y namespaces que se le asignen), sin una tag extra. Bloquear en la nube lo que se cree sin tags (Azure Policy con `deny`, SCP en AWS) se propone en `platform-governance`, no se aplica desde aquí |
 | **Módulos de los golden paths** | Los de **`terraform-modules-iac`** (GitHub de Miguel) | Cada golden path genera Terraform con esos módulos, en una versión fijada (`?ref=vX.Y.Z`), y lo propone como PR para revisión |
 
-Queda por definir **dónde se abren los PRs de los golden paths** (el repositorio de infraestructura de cada servicio, o uno común de infraestructura viva) y quién los revisa; se decide al empezar la 8.3.
+**PRs de los golden paths** (1-dic-2026): se abren en el **repositorio de cada proyecto**, que los revisa y aplica con su pipeline. Un repositorio público no recibe el correo de quien pide (la tag `Owner` usa el responsable del proyecto): la persona queda en la solicitud y en la auditoría.
 
 ## Avance
 
@@ -77,6 +77,7 @@ Queda por definir **dónde se abren los PRs de los golden paths** (el repositori
 | 8.1 "Ver como": un administrador mira el panel como un área o equipo, en solo lectura y auditado | Hecho |
 | 8.1 Prueba con usuarios sintéticos | Pendiente |
 | 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
-| 8.3 Golden paths por PR con guardrails | Pendiente |
+| 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Construido; falta crear la GitHub App y probar el primer PR |
+| 8.3 Más caminos (servicio, cola, ambiente) y guardrails como check del PR | Pendiente |
 | 8.4 Acceso temporal y solicitudes | Pendiente |
 | 8.5 Avisos por área | Pendiente |
