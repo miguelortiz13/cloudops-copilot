@@ -21,6 +21,8 @@ const CompliancePage = lazy(() => import('./modules/compliance/CompliancePage').
 const KubernetesPage = lazy(() => import('./modules/kubernetes/KubernetesPage').then((m) => ({ default: m.KubernetesPage })));
 const IncidentsPage = lazy(() => import('./modules/incidents/IncidentsPage').then((m) => ({ default: m.IncidentsPage })));
 const ReportsPage = lazy(() => import('./modules/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const AccesosPage = lazy(() => import('./modules/admin/AccesosPage').then((m) => ({ default: m.AccesosPage })));
+const PedirAccesoSinPerfil = lazy(() => import('./modules/admin/AccesosPage').then((m) => ({ default: m.PedirAccesoSinPerfil })));
 const AdminPage = lazy(() => import('./modules/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
 const SilencesPage = lazy(() => import('./modules/incidents/SilencesView').then((m) => ({ default: m.SilencesPage })));
 const ServicesPage = lazy(() => import('./modules/assets/ServicesPage').then((m) => ({ default: m.ServicesPage })));
@@ -102,6 +104,7 @@ function Shell() {
             {seccion === 'plataforma/cuentas' && <AdminPage view="cuentas" />}
             {seccion === 'plataforma/auditoria' && <AdminPage view="actividad" />}
             {seccion === 'plataforma/estado' && <AdminPage view="plataforma" />}
+            {seccion === 'plataforma/accesos' && <AccesosPage />}
             </>)}
             </Suspense>
           </SectionBoundary>
@@ -124,6 +127,7 @@ function SinPerfil({ upn }: { upn: string }) {
         <div className="brand-mark" style={{ width: 40, height: 40, borderRadius: 10 }}><Cloud size={20} /></div>
         <h1 className="page-title" style={{ fontSize: 18 }}>Tu cuenta no tiene un perfil asignado</h1>
         <span className="secondary">Entraste como {upn}. Pide acceso a quien administra la plataforma: con tu área o tu equipo verás lo que te corresponde.</span>
+        <Suspense fallback={null}><PedirAccesoSinPerfil /></Suspense>
         <button className="btn" onClick={() => void logout()}>Cerrar sesión</button>
       </div>
     </div>

@@ -108,7 +108,9 @@ def _acceso_de(datos: Dict) -> modelo.Acceso:
     mapa, grupos = grupos_por_rol(), [str(g).lower() for g in datos.get("groups") or []]
     if any(g in mapa for g in grupos) or {"CloudOps.Operator", "CloudOps.Admin"} & set(datos.get("roles") or []):
         return modelo.TODO
-    return modelo.de_grupos(grupos)
+    from app.dominios.plataforma.accesos import vigentes  # aquí: ese módulo importa este
+
+    return modelo.de_grupos(grupos, vigentes(datos.get("oid")))
 
 
 def autorizar(request: Request) -> Optional[str]:
