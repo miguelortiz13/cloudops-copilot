@@ -6,17 +6,19 @@ repositorio del proyecto, con los módulos de terraform-modules-iac en una versi
 - Repositorio, rama, entorno y región de cada proyecto los fija plataforma (`GOLDEN_PATHS`, Terraform).
 - Se apoya en la estructura estándar de un proyecto: `module.rg`, `var.owner` y `data.azurerm_client_config.current`.
 - Un repositorio público no recibe correos ni el motivo del pedido: el PR lleva el número de solicitud.
+- Los guardrails también corren en el PR (check `cloudops/guardrails`): si alguien edita el archivo, se revisa el código
+  que quedó (solo módulos de terraform-modules-iac en una versión fija, tags del naming, región del proyecto y nada inseguro).
 """
 
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 
-from app.core import ajustes
+from app.core import ajustes, config
 from app.db import engine as db
 from app.db.models import GoldenPathRequest as Solicitud
 from app.services import github_app
@@ -38,7 +40,18 @@ CAMINOS: Dict[str, Dict[str, str]] = {
                                      "Al agotar el cupo del mes se pausa, no factura."},
     "almacenamiento": {"label": "Almacenamiento de archivos", "prefix": "st",
                        "description": "Storage con un contenedor privado, solo Entra ID (sin claves), TLS 1.2 y papelera de 7 días."},
+    "secretos": {"label": "Bóveda de secretos", "prefix": "kv",
+                 "description": "Key Vault con RBAC, borrado suave y protección de purga. Una identidad administrada lee los secretos: "
+                                "asígnala a la app que los use. Cobra por operación: centavos al mes."},
+    "servicio": {"label": "Servicio (Container App)", "prefix": "ca",
+                 "description": "Container App en el entorno del proyecto, con una imagen de ejemplo que el proyecto reemplaza. "
+                                "Escala a cero (sin uso no cobra) y tiene su identidad administrada."},
 }
+# Igual que el módulo naming: el nombre de una Container App no pasa de 32 caracteres.
+REGION = {"eastus": "eus", "eastus2": "eus2", "centralus": "cus", "southcentralus": "scus", "northcentralus": "ncus", "westus": "wus",
+          "westus2": "wus2", "westus3": "wus3", "canadacentral": "cac", "brazilsouth": "brs", "mexicocentral": "mxc",
+          "westeurope": "weu", "northeurope": "neu"}
+COSTO_FIJO = {"base-de-datos": 0.0, "secretos": 0.05, "servicio": 0.0}
 
 
 class PedidoInvalido(ValueError):
@@ -73,7 +86,14 @@ def _valido(nombre: str, p: Dict[str, Any]) -> bool:
         and re.fullmatch(r"[A-Za-z0-9/-]{0,30}", str(p.get("branch_prefix") if p.get("branch_prefix") is not None else "feature/"))
         and (p.get("environment") or "prod") in ("dev", "qa", "prod", "lab")
         and all(re.fullmatch(r"[a-z0-9]{3,30}", str(x)) for x in (p.get("location", ""), p.get("sql_location") or p.get("location", "")))
-        and isinstance(p.get("private", False), bool))
+        and isinstance(p.get("private", False), bool)
+        and re.fullmatch(r"((module\.[a-z0-9_]+)|(data\.azurerm_container_app_environment\.[a-z0-9_]+))\.id",
+                         str(p.get("container_app_environment") or "module.x.id")) is not None)
+
+
+def caminos_de(p: Dict[str, Any]) -> List[str]:
+    """El servicio necesita el entorno de Container Apps del proyecto."""
+    return [c for c in CAMINOS if c != "servicio" or p.get("container_app_environment")]
 
 
 def puede_pedir(usuario, proyecto: str) -> bool:
@@ -86,7 +106,8 @@ def opciones(usuario) -> Dict[str, Any]:
     return {
         "configured": github_app.configurado() and bool(proyectos()),
         "paths": [{"id": k, "label": c["label"], "description": c["description"]} for k, c in CAMINOS.items()],
-        "projects": [{"id": n, "repo": p["repo"], "base": p["base"], "environment": p["environment"], "private": p["private"]}
+        "projects": [{"id": n, "repo": p["repo"], "base": p["base"], "environment": p["environment"], "private": p["private"],
+                      "paths": caminos_de(p)}
                      for n, p in sorted(proyectos().items()) if puede_pedir(usuario, n)],
         "sizes_gb": list(TAMANOS_GB),
     }
@@ -112,6 +133,8 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         raise PedidoInvalido("El nombre lleva de 3 a 10 letras minúsculas o números, y empieza por letra.")
     if camino == "almacenamiento" and gb not in TAMANOS_GB:
         raise PedidoInvalido("Elige uno de los tamaños de la lista.")
+    if camino not in caminos_de(p):
+        raise PedidoInvalido("Ese proyecto no tiene un entorno de Container Apps configurado.")
     prefijo = CAMINOS[camino]["prefix"]
     mod = f"{prefijo}_{nombre}"
     region = p["sql_location"] if camino == "base-de-datos" else p["location"]
@@ -138,7 +161,29 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
             + f"    object_id      = module.{mod}_identity.principal_id\n  }}\n}}\n",
             f'output "{mod}_server" {{\n  description = "Servidor de la base {nombre}."\n  value       = module.{mod}.server_fqdn\n}}\n',
         ]
-        costo = 0.0
+    elif camino == "secretos":
+        partes += [
+            "# Lee los secretos: asígnala a la app que los use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
+                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-kv"'), *comun]]),
+            _modulo(mod, "key-vault", [[("name", f"module.{mod}_naming.names.key_vault"), *comun,
+                                        ("tenant_id", "data.azurerm_client_config.current.tenant_id")]]).removesuffix("}\n")
+            + "\n  role_assignments = {\n    lector = {\n"
+            + f"      principal_id         = module.{mod}_identity.principal_id\n"
+            + '      role_definition_name = "Key Vault Secrets User"\n    }\n  }\n}\n',
+            f'output "{mod}_uri" {{\n  description = "URI de la bóveda {nombre}."\n  value       = module.{mod}.vault_uri\n}}\n',
+        ]
+    elif camino == "servicio":
+        partes += [
+            "# La identidad del servicio: dale acceso a lo que use (base, bóveda).\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
+                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-ca"'), *comun]]),
+            "# La imagen es de ejemplo: el pipeline del proyecto publica la suya.\n"
+            + _modulo(mod, "container-app", [[
+                ("name", f"module.{mod}_naming.names.container_app"), ("resource_group_name", "module.rg.name"),
+                ("container_app_environment_id", p["container_app_environment"]),
+                ("identity_ids", f"[module.{mod}_identity.id]"), ("tags", f"module.{mod}_naming.tags")]]).removesuffix("}\n")
+            + "\n  ingress = {\n    target_port = 80\n  }\n}\n",
+            f'output "{mod}_url" {{\n  description = "URL del servicio {nombre}."\n  value       = module.{mod}.url\n}}\n',
+        ]
     else:
         partes += [
             _modulo(mod, "storage-account", [[("name", f"module.{mod}_naming.names.storage_account"), *comun,
@@ -146,7 +191,7 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
             f'output "{mod}_blob_endpoint" {{\n  description = "Extremo de blobs de {nombre}."\n'
             f"  value       = module.{mod}.primary_blob_endpoint\n}}\n",
         ]
-        costo = round(gb * USD_POR_GB, 2)
+    costo = round(gb * USD_POR_GB, 2) if camino == "almacenamiento" else COSTO_FIJO[camino]
     faltan = [t for t in ajustes.seccion("gobierno")["tags_obligatorias"] if t.lower() not in TAGS]
     guardrails = [
         {"label": "Tags obligatorias", "ok": not faltan,
@@ -156,6 +201,9 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         {"label": "Sin claves ni acceso anónimo", "ok": True, "detail": "Solo Entra ID y TLS 1.2"},
         {"label": "Costo", "ok": costo <= MAX_USD, "detail": f"≈ {costo:.2f} USD al mes (tope {MAX_USD:.0f})"},
     ]
+    if camino == "servicio":
+        largo = len(f"ca-{proyecto}-{p['environment']}-{REGION.get(region, region)}-{nombre}")
+        guardrails.append({"label": "Nombre de la Container App", "ok": largo <= 32, "detail": f"{largo} de 32 caracteres"})
     return {"file": f"{CARPETA}/gp_{mod}.tf", "code": "\n".join(partes), "guardrails": guardrails,
             "ok": all(g["ok"] for g in guardrails), "cost_usd": costo, "repo": p["repo"], "base": p["base"],
             "owner": correo or "el responsable del proyecto"}
@@ -164,7 +212,7 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
 def _publica(f: Solicitud) -> Dict[str, Any]:
     return {"id": f.id, "path": f.path, "project": f.project, "name": f.name, "reason": f.reason, "status": f.status,
             "requested_by": f.requested_by, "created_at": f.created_at.isoformat(), "repo": f.repo, "pr_number": f.pr_number,
-            "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error}
+            "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error, "check_ok": f.check_ok, "check_detail": f.check_detail}
 
 
 def pedir(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], motivo: str) -> Dict[str, Any]:
@@ -190,10 +238,13 @@ def pedir(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], m
     g = generar(camino, proyecto, nombre, gb, id_, usuario.actor)
     try:
         titulo = f"feat(infra): {CAMINOS[camino]['label']} {nombre}"
-        numero, url = github_app.abrir_pr(
+        numero, url, sha = github_app.abrir_pr(
             p["repo"], p["base"], f"{p['branch_prefix']}golden-path-{id_}-{CAMINOS[camino]['prefix']}-{nombre}", g["file"], g["code"],
             titulo, _cuerpo(id_, camino, g), exige_privado=p["private"])
         cambios: Dict[str, Any] = {"status": "abierto", "pr_number": numero, "pr_url": url}
+        # El código es el generado: el check sale verde; si alguien lo edita, `actualizar` lo revisa de nuevo.
+        if sha and _publicar_check(p["repo"], sha, True, "Código generado por la plataforma: cumple los guardrails"):
+            cambios.update(checked_sha=sha, check_ok=True)
     except github_app.ErrorGitHub as exc:
         cambios = {"status": "error", "error": str(exc)[:500]}
     with db.session_scope() as s:
@@ -218,21 +269,77 @@ def listar(alcance=None) -> List[Dict[str, Any]]:
         return [_publica(f) for f in filas if alcance is None or alcance.proyecto(f.project)]
 
 
+def _publicar_check(repo: str, sha: str, ok: bool, detalle: str) -> bool:
+    try:
+        github_app.publicar_estado(repo, sha, ok, detalle, f"{config.FRONTEND_URL}/#/activos/pedir")
+        return True
+    except github_app.ErrorGitHub as exc:
+        # Sin el permiso "Commit statuses" en la App, el PR sigue: solo falta el check.
+        print(f"[golden-paths] No se pudo publicar el check en {repo}@{sha[:7]}: {exc}")
+        return False
+
+
+def revisar_codigo(codigo: str, p: Dict[str, Any]) -> List[str]:
+    """Lo que no cumple en un archivo editado. Vacío = cumple."""
+    problemas = []
+    if re.search(r"^\s*(resource|provider|terraform|data)\s", codigo, re.M):
+        problemas.append("solo módulos y salidas: nada de resource, data, provider ni terraform")
+    fuente = re.escape(MODULOS) + r"/[a-z0-9-]+\?ref=v\d+\.\d+\.\d+"
+    if any(not re.fullmatch(fuente, f) for f in re.findall(r'^\s*source\s*=\s*"([^"]*)"', codigo, re.M)):
+        problemas.append("módulos solo de terraform-modules-iac y en una versión fija")
+    for nombre, cuerpo in re.findall(r'^module\s+"([^"]+)"\s*\{(.*?)^\}', codigo, re.M | re.S):
+        if not nombre.endswith("_naming") and not re.search(r"^\s*tags\s*=\s*module\.[a-z0-9_]+_naming\.tags\s*$", cuerpo, re.M):
+            problemas.append(f"{nombre}: las tags tienen que salir del módulo naming")
+    if re.search(r"(shared_access_key_enabled|allow_insecure)\s*=\s*true|purge_protection_enabled\s*=\s*false", codigo):
+        problemas.append("claves compartidas, tráfico inseguro o bóveda sin protección de purga")
+    regiones = {p["location"], p["sql_location"]}
+    fuera = sorted(set(re.findall(r'^\s*location\s*=\s*"([^"]*)"', codigo, re.M)) - regiones)
+    if fuera:
+        problemas.append(f"región fuera de las del proyecto: {', '.join(fuera)}")
+    return problemas
+
+
+def evaluar(f: Solicitud, codigo: Optional[str]) -> Tuple[bool, str]:
+    """El resultado del check para el archivo como quedó en la cabeza del PR."""
+    p = proyectos().get(f.project)
+    if p is None:
+        return False, "El proyecto ya no tiene golden paths"
+    if codigo is None:
+        return False, "Se borró el archivo del golden path"
+    if codigo == generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by)["code"]:
+        return True, "Código generado por la plataforma: cumple los guardrails"
+    problemas = revisar_codigo(codigo, p)
+    return (False, "No cumple: " + "; ".join(problemas)) if problemas else (True, "Editado y cumple los guardrails")
+
+
 def actualizar(ahora: Optional[datetime] = None) -> None:
-    """Consulta en GitHub los PR abiertos que no se miran hace 2 minutos (5 por vez, para no demorar la página)."""
+    """
+    Consulta en GitHub los PR abiertos que no se miran hace 2 minutos (5 por vez, para no demorar la página): su estado y,
+    si la cabeza cambió, vuelve a correr los guardrails sobre el archivo y publica el check.
+    shortcut: sin webhook, un commit nuevo se revisa al abrir *Pedir infraestructura*; con webhook sería al instante.
+    """
     ahora = ahora or datetime.now(timezone.utc)
     if not github_app.configurado():
         return
     with db.session_scope() as s:
-        filas = [(f.id, f.repo, f.pr_number) for f in s.scalars(select(Solicitud).where(
+        ids = [f.id for f in s.scalars(select(Solicitud).where(
             Solicitud.status == "abierto", Solicitud.updated_at < ahora - timedelta(minutes=2)).order_by(Solicitud.updated_at).limit(5))]
-    for id_, repo, numero in filas:
-        try:
-            estado = github_app.estado_pr(repo, numero)
-        except github_app.ErrorGitHub as exc:
-            print(f"[golden-paths] No se pudo consultar {repo}#{numero}: {exc}")
-            continue
+    for id_ in ids:
         with db.session_scope() as s:
             f = s.get(Solicitud, id_)
-            f.status, f.updated_at = estado, ahora
-
+            s.expunge(f)
+        archivo = generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by)["file"] if f.project in proyectos() else ""
+        try:
+            estado, sha, codigo = github_app.revisar_pr(f.repo, f.pr_number, archivo)
+        except (github_app.ErrorGitHub, PedidoInvalido) as exc:
+            print(f"[golden-paths] No se pudo consultar {f.repo}#{f.pr_number}: {exc}")
+            continue
+        cambios: Dict[str, Any] = {"status": estado, "updated_at": ahora}
+        if estado == "abierto" and sha and sha != f.checked_sha:
+            ok, detalle = evaluar(f, codigo)
+            if _publicar_check(f.repo, sha, ok, detalle):
+                cambios.update(checked_sha=sha, check_ok=ok, check_detail=detalle[:300])
+        with db.session_scope() as s:
+            fila = s.get(Solicitud, id_)
+            for k, v in cambios.items():
+                setattr(fila, k, v)

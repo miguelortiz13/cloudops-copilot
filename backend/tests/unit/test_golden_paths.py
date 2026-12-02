@@ -19,7 +19,8 @@ from app.db.models import AuditLog, Base, GoldenPathRequest  # noqa: E402
 from app.dominios.activos import golden_paths  # noqa: E402
 from app.services import auth, github_app  # noqa: E402
 
-PROYECTOS = {"nexpos": {"repo": "acme/nexpos", "base": "master", "location": "eastus2", "sql_location": "centralus"},
+PROYECTOS = {"nexpos": {"repo": "acme/nexpos", "base": "master", "location": "eastus2", "sql_location": "centralus",
+                        "container_app_environment": "module.cae.id"},
              "sspm": {"repo": "acme/sspm", "location": "westus2", "branch_prefix": "fix/", "private": True}}
 PEDIDO = {"path": "base-de-datos", "project": "nexpos", "name": "orders", "reason": "pedidos en línea"}
 
@@ -28,7 +29,8 @@ class GitHub:
     """Responde como el API de GitHub y anota lo que se le pide."""
 
     def __init__(self):
-        self.llamadas, self.fallar, self.existe, self.privado, self.pr = [], None, False, False, {"state": "open"}
+        self.llamadas, self.fallar, self.existe, self.privado, self.pr = [], None, False, False, {"state": "open", "head": {"sha": "c1"}}
+        self.archivo = None  # contenido en la cabeza del PR; None = el último que se subió
 
     def __call__(self, metodo, ruta, token, cuerpo=None):
         self.llamadas.append((metodo, ruta, token, cuerpo))
@@ -38,18 +40,29 @@ class GitHub:
             return {"id": 7}
         if ruta.endswith("/access_tokens"):
             return {"token": "inst"}
+        if metodo == "GET" and "/contents/" in ruta and "?ref=c" in ruta:
+            if self.archivo == "":
+                raise github_app.ErrorGitHub("GitHub respondió 404", 404)
+            return {"content": self.archivo and base64.b64encode(self.archivo.encode()).decode() or self.cuerpo("PUT", "/contents/")["content"]}
         if metodo == "GET" and "/contents/" in ruta:
             if self.existe:
                 return {"sha": "x"}
             raise github_app.ErrorGitHub("GitHub respondió 404", 404)
         if "/git/ref/heads/" in ruta:
             return {"object": {"sha": "abc"}}
+        if metodo == "PUT":
+            return {"commit": {"sha": "c1"}}
+        if "/statuses/" in ruta:
+            return {}
         if metodo == "POST" and ruta.endswith("/pulls"):
             return {"number": 5, "html_url": "https://github.com/acme/nexpos/pull/5"}
         return self.pr if "/pulls/" in ruta else {"private": self.privado}
 
     def cuerpo(self, metodo, fin):
         return next(c for m, r, _, c in self.llamadas if m == metodo and fin in r)
+
+    def checks(self):
+        return [(r.rsplit("/", 1)[1], c["state"], c["description"]) for m, r, _, c in self.llamadas if "/statuses/" in r]
 
 
 @pytest.fixture
@@ -185,5 +198,71 @@ def test_la_clave_invalida_no_filtra_detalles(monkeypatch):
     monkeypatch.setenv("GITHUB_APP_ID", "1")
     monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "no-es-una-clave")
     with pytest.raises(github_app.ErrorGitHub) as e:
-        github_app.estado_pr("acme/x", 1)
+        github_app.revisar_pr("acme/x", 1, "x.tf")
     assert "no-es-una-clave" not in str(e.value)
+
+
+@pytest.mark.parametrize("camino,gb", [("base-de-datos", None), ("almacenamiento", 10), ("secretos", None), ("servicio", None)])
+def test_lo_generado_cumple_los_guardrails_que_corren_en_el_pr(cliente, camino, gb):
+    g = golden_paths.generar(camino, "nexpos", "orders", gb, 1, "ana@x.com")
+    assert g["ok"] and golden_paths.revisar_codigo(g["code"], golden_paths.proyectos()["nexpos"]) == []
+    assert g["code"].count("?ref=v0.4.0") == g["code"].count("source =")
+
+
+def test_secretos_y_servicio(cliente):
+    kv = golden_paths.generar("secretos", "nexpos", "pagos", None, 1, "ana@x.com")
+    assert kv["file"].endswith("gp_kv_pagos.tf") and '"Key Vault Secrets User"' in kv["code"]
+    assert "tenant_id           = data.azurerm_client_config.current.tenant_id" in kv["code"]
+    ca = golden_paths.generar("servicio", "nexpos", "pagos", None, 1, "ana@x.com")
+    assert "container_app_environment_id = module.cae.id" in ca["code"] and "target_port = 80" in ca["code"]
+    assert ca["guardrails"][-1]["detail"] == "25 de 32 caracteres"  # ca-nexpos-prod-eus2-pagos
+    # Sin entorno de Container Apps, el servicio no se ofrece ni se puede pedir.
+    ver = cliente.get("/api/activos/golden-paths", headers=cliente.como("admin")).json()["projects"]
+    assert {p["id"]: "servicio" in p["paths"] for p in ver} == {"nexpos": True, "sspm": False}
+    assert "Container Apps" in cliente.pedir("plataforma", project="sspm", path="servicio").json()["detail"]
+    assert cliente.pedir(path="servicio", name="pagos").json()["status"] == "abierto"
+
+
+def test_el_check_del_pr_revisa_el_archivo_cada_vez_que_cambia(cliente):
+    luego = lambda m: datetime.now(timezone.utc) + timedelta(minutes=m)  # noqa: E731
+    cliente.pedir(path="almacenamiento", size_gb=10)
+    assert cliente.github.checks() == [("c1", "success", "Código generado por la plataforma: cumple los guardrails")]
+    golden_paths.actualizar(luego(3))
+    assert len(cliente.github.checks()) == 1  # la misma cabeza no se revisa dos veces
+
+    original = base64.b64decode(cliente.github.cuerpo("PUT", "/contents/")["content"]).decode()
+    cliente.github.pr = {"state": "open", "head": {"sha": "c2"}}
+    cliente.github.archivo = original.replace('"eastus2"', '"westeurope"').replace("]\n}", "]\n  shared_access_key_enabled = true\n}", 1)
+    golden_paths.actualizar(luego(6))
+    sha, estado, detalle = cliente.github.checks()[-1]
+    assert (sha, estado) == ("c2", "failure") and "westeurope" in detalle and "claves compartidas" in detalle
+    item = cliente.get("/api/activos/golden-paths", headers=cliente.como("nexpos")).json()["items"][0]
+    assert item["check_ok"] is False and "westeurope" in item["check_detail"]
+
+    cliente.github.pr = {"state": "open", "head": {"sha": "c3"}}
+    cliente.github.archivo = original.replace('resource_group_name = module.rg.name', 'resource_group_name = "otro"') + \
+        'resource "azurerm_storage_account" "x" {}\n'
+    golden_paths.actualizar(luego(9))
+    assert cliente.github.checks()[-1][1:] == ("failure", "No cumple: solo módulos y salidas: nada de resource, data, provider ni terraform")
+
+    cliente.github.pr = {"state": "open", "head": {"sha": "c4"}}
+    cliente.github.archivo = original.replace("# Solicitud", "# Revisado. Solicitud")
+    golden_paths.actualizar(luego(12))
+    assert cliente.github.checks()[-1][1:] == ("success", "Editado y cumple los guardrails")
+
+    cliente.github.pr = {"state": "open", "head": {"sha": "c5"}}
+    cliente.github.archivo = ""
+    golden_paths.actualizar(luego(15))
+    assert cliente.github.checks()[-1][1:] == ("failure", "Se borró el archivo del golden path")
+
+
+def test_sin_permiso_de_checks_el_pr_se_abre_igual(cliente):
+    cliente.github.fallar = "/repos/acme/nexpos/statuses/c1"
+    r = cliente.pedir().json()
+    assert r["status"] == "abierto" and r["check_ok"] is None
+
+
+def test_el_entorno_de_container_apps_tambien_va_al_codigo_validado(monkeypatch):
+    for malo in ("module.cae.id }", "var.x", 'module.cae.id"\nresource', "module.cae"):
+        monkeypatch.setenv("GOLDEN_PATHS", json.dumps({"nexpos": {**PROYECTOS["nexpos"], "container_app_environment": malo}}))
+        assert golden_paths.proyectos() == {}, malo

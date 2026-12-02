@@ -48,8 +48,12 @@ def _pedir(metodo: str, ruta: str, token: str, cuerpo: Optional[Dict[str, Any]] 
         raise ErrorGitHub(f"GitHub no respondió: {type(exc).__name__}") from exc
 
 
-def _token(repo: str) -> str:
-    """Token de instalación para un solo repositorio."""
+ESCRIBIR = {"contents": "write", "pull_requests": "write"}
+CONTEXTO = "cloudops/guardrails"
+
+
+def _token(repo: str, permisos: Optional[Dict[str, str]] = None) -> str:
+    """Token de instalación para un solo repositorio, con los permisos justos."""
     ahora = int(time.time())
     # La clave puede llegar con los saltos de línea escapados (variable de entorno de una línea).
     clave = os.environ["GITHUB_APP_PRIVATE_KEY"].replace("\\n", "\n")
@@ -64,12 +68,12 @@ def _token(repo: str) -> str:
             raise ErrorGitHub(f"La GitHub App no está instalada en {repo}.", 404) from exc
         raise
     return _pedir("POST", f"/app/installations/{instalacion}/access_tokens", firma, {
-        "repositories": [repo.split("/", 1)[1]], "permissions": {"contents": "write", "pull_requests": "write"}})["token"]
+        "repositories": [repo.split("/", 1)[1]], "permissions": permisos or ESCRIBIR})["token"]
 
 
 def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo: str, cuerpo: str,
-             exige_privado: bool = False) -> Tuple[int, str]:
-    """Un PR que agrega un archivo. Devuelve (número, url). Si algo falla después de crear la rama, la borra."""
+             exige_privado: bool = False) -> Tuple[int, str, str]:
+    """Un PR que agrega un archivo. Devuelve (número, url, sha del commit). Si algo falla después de crear la rama, la borra."""
     token = _token(repo)
     if exige_privado and _pedir("GET", f"/repos/{repo}", token).get("private") is not True:
         raise ErrorGitHub(f"{repo} está declarado privado y no lo es: no se escribe nada en él.")
@@ -84,7 +88,7 @@ def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo:
     sha = _pedir("GET", f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(base)}", token)["object"]["sha"]
     _pedir("POST", f"/repos/{repo}/git/refs", token, {"ref": f"refs/heads/{rama}", "sha": sha})
     try:
-        _pedir("PUT", f"/repos/{repo}/contents/{archivo}", token, {
+        commit = _pedir("PUT", f"/repos/{repo}/contents/{archivo}", token, {
             "message": titulo, "content": base64.b64encode(contenido.encode()).decode(), "branch": rama})
         pr = _pedir("POST", f"/repos/{repo}/pulls", token, {"title": titulo, "head": rama, "base": base, "body": cuerpo})
     except ErrorGitHub:
@@ -93,10 +97,27 @@ def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo:
         except ErrorGitHub as exc:
             print(f"[github] No se pudo borrar la rama {rama} de {repo}: {exc}")
         raise
-    return int(pr["number"]), str(pr["html_url"])
+    return int(pr["number"]), str(pr["html_url"]), str((commit or {}).get("commit", {}).get("sha", ""))
 
 
-def estado_pr(repo: str, numero: int) -> str:
-    """abierto, fusionado o cerrado."""
-    pr = _pedir("GET", f"/repos/{repo}/pulls/{int(numero)}", _token(repo))
-    return "fusionado" if pr.get("merged_at") else "cerrado" if pr.get("state") == "closed" else "abierto"
+def revisar_pr(repo: str, numero: int, ruta: str) -> Tuple[str, str, Optional[str]]:
+    """(estado, sha de la cabeza, contenido del archivo en la cabeza o None si se borró)."""
+    token = _token(repo)
+    pr = _pedir("GET", f"/repos/{repo}/pulls/{int(numero)}", token)
+    estado = "fusionado" if pr.get("merged_at") else "cerrado" if pr.get("state") == "closed" else "abierto"
+    sha = str((pr.get("head") or {}).get("sha", ""))
+    if estado != "abierto" or not sha:
+        return estado, sha, None
+    try:
+        archivo = _pedir("GET", f"/repos/{repo}/contents/{urllib.parse.quote(ruta)}?ref={sha}", token)
+    except ErrorGitHub as exc:
+        if exc.estado == 404:
+            return estado, sha, None
+        raise
+    return estado, sha, base64.b64decode(archivo.get("content", "")).decode("utf-8", "replace")
+
+
+def publicar_estado(repo: str, sha: str, ok: bool, descripcion: str, enlace: str) -> None:
+    """El check `cloudops/guardrails` del commit. Pide su propio token: si la App no tiene el permiso, el PR sigue igual."""
+    _pedir("POST", f"/repos/{repo}/statuses/{sha}", _token(repo, {"statuses": "write"}), {
+        "state": "success" if ok else "failure", "context": CONTEXTO, "description": descripcion[:140], "target_url": enlace})

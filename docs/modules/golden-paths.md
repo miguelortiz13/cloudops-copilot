@@ -6,6 +6,10 @@
 |---|---|---|
 | Base de datos SQL | Azure SQL serverless con la oferta gratuita, identidad administrada y sin contraseñas | 0 USD (se pausa al agotar el cupo) |
 | Almacenamiento de archivos | Storage con un contenedor privado, solo Entra ID, TLS 1.2 | ≈ 0,02 USD por GB al mes |
+| Bóveda de secretos | Key Vault con RBAC y protección de purga; una identidad administrada con *Key Vault Secrets User* | Centavos (por operación) |
+| Servicio (Container App) | Container App en el entorno del proyecto, imagen de ejemplo, escala a cero, con su identidad | 0 USD en reposo |
+
+El **servicio** solo se ofrece en proyectos con `container_app_environment` (referencia HCL a su entorno, p. ej. `module.cae.id`). **Cola** y **ambiente efímero** no están: `terraform-modules-iac` no tiene módulo de colas (Service Bus o colas de Storage) y el ambiente por rama necesita su propio ciclo de vida; se proponen en ese repositorio.
 
 ## Cómo funciona
 
@@ -13,6 +17,7 @@
 2. *Revisar* muestra el Terraform y los guardrails (tags obligatorias, región y entorno, versión de módulos, seguridad, costo). Si uno no cumple, no se puede pedir.
 3. *Abrir el PR* agrega **un archivo** `infra/terraform/gp_<tipo>_<nombre>.tf`. El plan lo calcula el pipeline del proyecto.
 4. La solicitud sigue el estado del PR y queda en la auditoría (`golden_path.pedir`).
+5. **Guardrails en el PR:** el commit lleva el check `cloudops/guardrails`. Si alguien edita el archivo, la plataforma revisa lo que quedó en la cabeza del PR: solo bloques `module` y `output`, módulos de `terraform-modules-iac` en una versión fija, `tags` del módulo naming en cada módulo, región del proyecto y nada de claves compartidas, tráfico inseguro ni bóveda sin protección de purga. Sin webhook, un commit nuevo se revisa al abrir *Pedir infraestructura* (cada 2 minutos como mucho); hacer obligatorio el check en la rama base bloquea la fusión hasta que se revise.
 
 **Quién pide:** el equipo dueño del proyecto o quien gestiona activos. Máximo 3 solicitudes en curso por proyecto. **Requisito del repositorio:** la estructura estándar (`module.rg`, `var.owner`, `data.azurerm_client_config.current`, y los proveedores `azurerm` y `azapi`).
 
@@ -22,7 +27,7 @@
 
 Una GitHub App y no un token personal: permisos mínimos, solo los repositorios elegidos y tokens de una hora limitados a uno de ellos ([`github_app.py`](../../backend/app/services/github_app.py)).
 
-1. GitHub → *Settings → Developer settings → GitHub Apps → New*: webhook desactivado; permisos de repositorio **Contents: Read and write** y **Pull requests: Read and write**, ninguno más.
+1. GitHub → *Settings → Developer settings → GitHub Apps → New*: webhook desactivado; permisos de repositorio **Contents: Read and write**, **Pull requests: Read and write** y **Commit statuses: Read and write** (para el check; sin él, el PR se abre igual), ninguno más.
 2. Generar una clave privada e instalar la App **solo en los repositorios de los proyectos**.
 3. Terraform: `github_app_id`, `golden_paths` y `TF_VAR_github_app_private_key` (la clave, nunca en un archivo del repositorio).
 

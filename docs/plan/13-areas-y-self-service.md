@@ -78,7 +78,8 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | 8.1 Prueba con usuarios sintéticos | Pendiente |
 | 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
 | 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Construido; falta crear la GitHub App y probar el primer PR |
-| 8.3 Más caminos (servicio, cola, ambiente) y guardrails como check del PR | Pendiente |
+| 8.3 Más caminos: bóveda de secretos y servicio (Container App), y guardrails como check del PR (`cloudops/guardrails`) | Hecho |
+| 8.3 Cola y ambiente efímero (faltan módulos en `terraform-modules-iac`) | Pendiente |
 | 8.4 Acceso temporal: un área o equipo por horas, con aprobación de otro administrador y vencimiento solo ([detalle](../security.md#acceso-por-área-y-por-equipo)) | Hecho |
 | 8.4 Solicitudes de cuota mayor y revisión trimestral de accesos | Pendiente |
 | 8.5 Avisos por área: un canal por área con lo de sus dominios, además del general ([detalle](../modules/notifications-reports.md#motor-de-avisos)) | Hecho; falta cargar los webhooks de cada área |

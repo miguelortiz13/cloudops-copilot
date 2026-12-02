@@ -221,6 +221,8 @@ variable "golden_paths" {
   description = <<-EOT
     Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR, su rama base, entorno y
     regiones. private = true solo si el repositorio lo es: entonces la tag Owner lleva el correo de quien pide.
+    container_app_environment: referencia HCL al entorno de Container Apps del proyecto (p. ej. module.cae.id); sin ella
+    no se ofrece el camino "servicio".
   EOT
   type = map(object({
     repo          = string
@@ -230,6 +232,8 @@ variable "golden_paths" {
     sql_location  = optional(string)
     branch_prefix = optional(string, "feature/")
     private       = optional(bool, false)
+
+    container_app_environment = optional(string)
   }))
   default = {}
 
