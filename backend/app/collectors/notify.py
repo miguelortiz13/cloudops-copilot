@@ -263,6 +263,13 @@ def recolectar(ctx: Contexto, session) -> Resultado:
     # Sin `until` registrado (error), la siguiente ejecucion vuelve a avisar lo mismo.
     from app.core import avisos
     m = mensaje(hallazgos, caidos, costos, a_mano)
-    avisos.publicar(url, m, dominio="riesgo" if hallazgos else "plataforma" if caidos else "activos" if a_mano else "costos",
-                    tipo="atencion_diaria", severidad="alta", clave=f"diario:{hasta.isoformat()}")
+    clave = f"diario:{hasta.isoformat()}"
+    if avisos.publicar(url, m, dominio="riesgo" if hallazgos else "plataforma" if caidos else "activos" if a_mano else "costos",
+                       tipo="atencion_diaria", severidad="alta", clave=clave, por_area=False) == "enviado":
+        # Cada área recibe solo la parte de los dominios que ve: FinOps, los costos; seguridad, los hallazgos.
+        partes = {"riesgo": mensaje(hallazgos, []), "plataforma": mensaje([], caidos), "activos": mensaje([], [], a_mano=a_mano),
+                  "costos": mensaje([], [], costos)}
+        for dominio, parte in partes.items():
+            if parte["lineas"]:
+                avisos.a_las_areas(parte, dominio=dominio, tipo="atencion_diaria", severidad="alta", clave=f"{clave}:{dominio}")
     return Resultado(items=len(hallazgos) + len(caidos) + len(a_mano) + detalle["cost_alerts"], detail=detalle)

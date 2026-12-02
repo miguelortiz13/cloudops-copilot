@@ -66,11 +66,11 @@ module "k8s_watch" {
     API_URL = module.api.url
   }
 
-  secrets = {
+  secrets = merge({
     "notify-webhook-url"  = var.notify_webhook_url
     "alerts-ingest-token" = random_password.alerts_ingest.result
-  }
-  secret_env = { NOTIFY_WEBHOOK_URL = "notify-webhook-url", ALERTS_INGEST_TOKEN = "alerts-ingest-token" }
+  }, local.area_notify_secret)
+  secret_env = merge({ NOTIFY_WEBHOOK_URL = "notify-webhook-url", ALERTS_INGEST_TOKEN = "alerts-ingest-token" }, local.area_notify_env)
 }
 
 # ---------------------------------------------------------------------------

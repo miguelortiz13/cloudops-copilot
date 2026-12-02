@@ -6,7 +6,7 @@ import { Card, Empty, ErrorState, Loading, Notice, PageHeader, Segmented, StatTi
 
 interface Aviso {
   at: string; dominio: string; tipo: string; severidad: string; clave: string; titulo: string; enlace: string | null;
-  canal: string | null; modo: 'registro' | 'activo'; decision: 'enviado' | 'silenciado' | 'duplicado' | 'filtrado';
+  canal: string | null; area?: string | null; modo: 'registro' | 'activo'; decision: 'enviado' | 'silenciado' | 'duplicado' | 'filtrado';
   silencio: string | null; enviado: boolean; error: string | null;
 }
 interface Registro { mode: 'registro' | 'activo'; items: Aviso[]; stats: { total: number; enviados: number; silenciados: number; duplicados: number; filtrados?: number; fallidos: number } }
@@ -72,7 +72,7 @@ export function NotificationsPage() {
                       <td className="secondary">{DOMINIO[a.dominio] ?? a.dominio}</td>
                       <td>
                         <div>{a.enlace ? <a href={a.enlace.slice(a.enlace.indexOf('#'))}>{a.titulo}</a> : a.titulo}</div>
-                        <div className="secondary" style={{ fontSize: 12 }}>{TIPO[a.tipo] ?? a.tipo}{a.canal ? ` · ${a.canal}` : ''}</div>
+                        <div className="secondary" style={{ fontSize: 12 }}>{TIPO[a.tipo] ?? a.tipo}{a.canal ? ` · ${a.canal}` : ''}{a.area ? ` · área ${a.area}` : ''}</div>
                       </td>
                       <td className="secondary">{a.severidad}</td>
                       <td><Decision a={a} /></td>

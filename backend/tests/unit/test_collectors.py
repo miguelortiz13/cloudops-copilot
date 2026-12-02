@@ -400,6 +400,18 @@ def test_un_hallazgo_critico_se_avisa_una_sola_vez(monkeypatch):
     assert len(webhook.enviados) == 1
 
 
+def test_cada_area_recibe_solo_la_parte_del_aviso_diario_de_sus_dominios(monkeypatch):
+    sec = SecOps()
+    sec.findings = [hallazgo_kv()]
+    correr(findings, contexto(sec=sec))
+    monkeypatch.setenv("NOTIFY_AREA_WEBHOOKS", '{"seguridad": "https://hooks.slack.com/seg", "finops": "https://hooks.slack.com/fin"}')
+    webhook = Webhook()
+
+    assert avisar(monkeypatch, DIA, webhook) == "ok"
+    assert [u for u, *_ in webhook.enviados][1:] == ["https://hooks.slack.com/seg"]  # el general y seguridad; FinOps no
+    assert "kv1" in webhook.enviados[1][1]["text"]
+
+
 def test_si_el_webhook_falla_se_reintenta_sin_exponer_la_url(monkeypatch):
     sec = SecOps()
     sec.findings = [hallazgo_kv()]

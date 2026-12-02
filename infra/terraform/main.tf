@@ -62,7 +62,11 @@ locals {
   data_share      = "cloudops-data"
   gemini_enabled  = nonsensitive(var.gemini_api_key != "")
   notify_enabled  = nonsensitive(var.notify_webhook_url != "")
-  github_enabled  = nonsensitive(var.github_app_private_key != "")
+  # Los canales por área solo salen si hay canal general (el motor de avisos parte de ese envío).
+  area_notify_enabled = local.notify_enabled && nonsensitive(length(var.notify_area_webhooks) > 0)
+  area_notify_secret  = local.area_notify_enabled ? { "notify-area-webhooks" = jsonencode(var.notify_area_webhooks) } : {}
+  area_notify_env     = local.area_notify_enabled ? { NOTIFY_AREA_WEBHOOKS = "notify-area-webhooks" } : {}
+  github_enabled      = nonsensitive(var.github_app_private_key != "")
 
   # Cuentas de estados de Terraform a escanear: "cuenta/contenedor".
   tfstate_sources = join(",", [for s in var.tfstate_sources : "${element(split("/", s.storage_account_id), 8)}/${s.container}"])
@@ -195,12 +199,14 @@ module "api" {
   secrets = merge(
     local.gemini_enabled ? { "gemini-api-key" = var.gemini_api_key } : {},
     local.notify_enabled ? { "notify-webhook-url" = var.notify_webhook_url } : {},
+    local.area_notify_secret,
     local.github_enabled ? { "github-app-private-key" = var.github_app_private_key } : {},
     { "alerts-ingest-token" = random_password.alerts_ingest.result },
   )
   secret_env = merge(
     local.gemini_enabled ? { GEMINI_API_KEY = "gemini-api-key" } : {},
     local.notify_enabled ? { NOTIFY_WEBHOOK_URL = "notify-webhook-url" } : {},
+    local.area_notify_env,
     local.github_enabled ? { GITHUB_APP_PRIVATE_KEY = "github-app-private-key" } : {},
     { ALERTS_INGEST_TOKEN = "alerts-ingest-token" },
   )

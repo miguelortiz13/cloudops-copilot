@@ -30,6 +30,10 @@ showback_tags  = ["Project", "Environment"]
 # mejor como variable de entorno, TF_VAR_notify_webhook_url
 # notify_webhook_url = ""
 
+# Canal propio por área (fase 8.5): cada una recibe además los avisos de los
+# dominios que ve. También son credenciales: TF_VAR_notify_area_webhooks='{...}'
+# notify_area_webhooks = { finops = "https://hooks.slack.com/services/...", soporte = "https://discord.com/api/webhooks/..." }
+
 # Presupuesto mensual en USD por nube: avisa al 80 % y al 100 %, y si el
 # pronóstico del mes lo supera.
 # monthly_budgets_usd = { azure = 5, aws = 5 }

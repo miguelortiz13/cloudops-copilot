@@ -69,10 +69,12 @@ module "collector" {
   # La URL del webhook y la clave del modelo son credenciales: van como secretos, no como variables.
   secrets = merge(
     local.notify_enabled ? { "notify-webhook-url" = var.notify_webhook_url } : {},
+    local.area_notify_secret,
     local.gemini_enabled ? { "gemini-api-key" = var.gemini_api_key } : {},
   )
   secret_env = merge(
     local.notify_enabled ? { NOTIFY_WEBHOOK_URL = "notify-webhook-url" } : {},
+    local.area_notify_env,
     local.gemini_enabled ? { GEMINI_API_KEY = "gemini-api-key" } : {},
   )
 }
