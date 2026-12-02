@@ -17,7 +17,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 VER, GESTIONAR, ADMINISTRAR = 1, 2, 3
 ROL = {VER: "lector", GESTIONAR: "operador", ADMINISTRAR: "administrador"}
@@ -49,6 +49,9 @@ REGLAS: List[Tuple[Optional[str], str, str]] = [
     (None, r"/api/reports/[^/]+", "cap:reportes"),
     # Emitir un token MCP es dar acceso: solo administradores.
     (None, r"/api/ia/mcp/.+", PROPIETARIO),
+    # Pedir un acceso temporal lo puede cualquiera (ver `decidir`); aprobarlo, solo un administrador.
+    (None, r"/api/accesos", COMUN),
+    (None, r"/api/accesos/\d+/(aprobar|rechazar|revocar)", PROPIETARIO),
     (None, r"/api/inicio/.+", "inicio"),
     (None, r"/api/settings/incidents", "operacion"),
     (None, r"/api/settings/k8s/[^/]+", "activos"),
@@ -126,6 +129,8 @@ class Acceso:
         if "riesgo" in self.dominios:
             secciones["riesgo/cumplimiento"] = "lector"  # sus acciones son las excepciones: otra capacidad
         secciones.update({CAPACIDAD[c][1]: CAPACIDAD[c][0] for c in self.capacidades})
+        if self.dominios or secciones:
+            secciones["plataforma/accesos"] = "lector"  # pedir más por unas horas (8.4); sin perfil, se pide en su pantalla
         return {"limited": not self.completo, "domains": {d: ROL[n] for d, n in self.dominios.items()},
                 "sections": {} if self.completo else secciones, "profiles": list(self.perfiles), "teams": list(self.equipos)}
 
@@ -166,14 +171,15 @@ def _armar(areas: List[str], equipos: List[Dict[str, Any]]) -> Acceso:
         accounts=frozenset(str(c) for e in equipos for c in e.get("accounts") or []),
         namespaces=frozenset(str(n) for e in equipos for n in e.get("namespaces") or [])) if equipos else None
     return Acceso(dominios=dominios, capacidades=capacidades, perfiles=tuple(sorted(set(areas))),
-                  equipos=tuple(sorted(str(e.get("name")) for e in equipos)), alcance=alcance)
+                  equipos=tuple(sorted({str(e.get("name")) for e in equipos})), alcance=alcance)
 
 
-def de_grupos(grupos: List[str]) -> Acceso:
+def de_grupos(grupos: List[str], temporales: Iterable[str] = ()) -> Acceso:
+    """El acceso de sus grupos más los perfiles temporales aprobados (`area:x`, `equipo:x`, fase 8.4)."""
     areas, equipos = _json_del_entorno("AUTHZ_AREAS"), _json_del_entorno("AUTHZ_TEAMS")
-    mios = {str(g).lower() for g in grupos}
-    return _armar([a for g, a in areas.items() if g in mios and a in AREAS],
-                  [e for g, e in equipos.items() if g in mios and isinstance(e, dict)])
+    mios, extra = {str(g).lower() for g in grupos}, set(temporales)
+    return _armar([a for g, a in areas.items() if g in mios and a in AREAS] + [a for a in AREAS if f"area:{a}" in extra],
+                  [e for g, e in equipos.items() if isinstance(e, dict) and (g in mios or f"equipo:{e.get('name')}" in extra)])
 
 
 def perfiles_disponibles() -> List[str]:
@@ -209,7 +215,7 @@ def decidir(a: Acceso, metodo: str, ruta: str) -> Optional[Decision]:
     """Cómo entra a la ruta, o None si no puede."""
     if a.completo:
         return Decision(None, None)
-    if ruta == "/api/me" and metodo == "GET":
+    if (ruta == "/api/me" and metodo == "GET") or (ruta == "/api/accesos" and metodo in ("GET", "POST")):
         return Decision("lector", None)
     destino = regla(metodo, ruta)
     if destino is None or destino == PROPIETARIO:

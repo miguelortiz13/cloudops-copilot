@@ -39,7 +39,7 @@ def _yo(valor: Optional[str], actor: str) -> bool:
 
 
 DOMINIO = {"incidente": "operacion", "marcar": "operacion", "ruido": "operacion", "accion": "operacion", "silencio": "operacion",
-           "hallazgo": "riesgo", "costo": "costos", "excepcion": "riesgo"}
+           "hallazgo": "riesgo", "costo": "costos", "excepcion": "riesgo", "acceso": "plataforma"}
 
 
 def pendientes_de(usuario) -> List[Dict[str, Any]]:
@@ -47,6 +47,10 @@ def pendientes_de(usuario) -> List[Dict[str, Any]]:
     a = usuario.acceso
     items = pendientes(usuario.actor)
     if a.completo:
+        if usuario.puede("administrador") and not usuario.viendo_como:
+            from app.dominios.plataforma.accesos import por_aprobar
+
+            items = sorted(items + por_aprobar(usuario.actor), key=lambda x: (-x["urgency"], x["when"] or ""))
         return items
     incidentes, uids = set(), set()
     if a.alcance is not None:

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Role } from '../lib/types';
 import {
   Activity, BellOff, Blocks, Gauge, BellRing, Boxes, GitCompareArrows, Layers, Megaphone, CircleDollarSign, ClipboardCheck, Container, FileCode2, FileSpreadsheet, History, LayoutGrid,
-  PackagePlus, Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
+  KeyRound, PackagePlus, Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
 } from 'lucide-react';
 
 /**
@@ -62,6 +62,8 @@ export const NAV: { group: string; id: string; items: { id: string; label: strin
       { id: 'plataforma/ia', label: 'IA', icon: <Sparkles size={16} />, role: 'operador' },
       { id: 'plataforma/cuentas', label: 'Cuentas', icon: <Plug size={16} />, role: 'administrador' },
       { id: 'plataforma/auditoria', label: 'Auditoría', icon: <ScrollText size={16} />, role: 'administrador' },
+      // Con perfil limitado, el API la concede aparte para pedir; quien ve todo sin ser administrador no tiene qué pedir.
+      { id: 'plataforma/accesos', label: 'Accesos temporales', icon: <KeyRound size={16} />, role: 'administrador' },
       { id: 'plataforma/estado', label: 'Estado', icon: <Activity size={16} />, role: 'administrador' },
     ],
   },

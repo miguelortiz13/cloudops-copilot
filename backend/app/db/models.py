@@ -383,3 +383,21 @@ class Service(Base):
     namespace: Mapped[Optional[str]] = mapped_column(String(100))
     updated_by: Mapped[str] = mapped_column(Unicode(320))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AccessGrant(Base):
+    """Acceso temporal (fase 8.4, plan 13): un perfil extra por horas, que pide una persona y aprueba otra."""
+
+    __tablename__ = "access_grants"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    requested_by: Mapped[str] = mapped_column(Unicode(320))
+    requested_oid: Mapped[str] = mapped_column(String(64), index=True)
+    profile: Mapped[str] = mapped_column(Unicode(80))  # area:x o equipo:x
+    hours: Mapped[int] = mapped_column()
+    reason: Mapped[str] = mapped_column(Unicode(500))
+    status: Mapped[str] = mapped_column(String(20))  # pendiente, aprobado, rechazado o revocado (vencido se calcula)
+    decided_by: Mapped[Optional[str]] = mapped_column(Unicode(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

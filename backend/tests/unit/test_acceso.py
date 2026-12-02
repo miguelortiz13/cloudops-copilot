@@ -6,7 +6,7 @@ no clasificado se rechaza, y el administrador queda fuera de los filtros.
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -20,9 +20,9 @@ from app import llm  # noqa: E402
 from app.ai import herramientas  # noqa: E402
 from app.core import acceso, config, deps  # noqa: E402
 from app.db import engine as db  # noqa: E402
-from app.db.models import Account, Base, ControlException, CostEvent, Finding, Incident, Resource, Rule  # noqa: E402
+from app.db.models import Account, AuditLog, Base, ControlException, CostEvent, Finding, Incident, Resource, Rule  # noqa: E402
 from app.dominios.activos import catalogo  # noqa: E402
-from app.dominios.plataforma import mcp  # noqa: E402
+from app.dominios.plataforma import accesos, mcp  # noqa: E402
 from app.readmodel import cache  # noqa: E402
 from app.services import auth  # noqa: E402
 
@@ -85,6 +85,7 @@ def cliente(tmp_path, monkeypatch):
     c.como = lambda quien: {"Authorization": f"Bearer {quien}"}
     yield c
     app.dependency_overrides.clear()
+    accesos._olvidar()
     llm.reiniciar(None)
     db.reset_engine()
 
@@ -119,7 +120,7 @@ def test_sin_perfil_solo_sabe_quien_es(cliente):
     h = cliente.como("nadie")
     assert cliente.get("/api/me", headers=h).json()["access"] == {"limited": True, "domains": {}, "sections": {}, "profiles": [], "teams": []}
     abiertas = [x for x in rutas() if cliente.request(*x, headers=h, json={}).status_code != 403]
-    assert abiertas == [("GET", "/api/me")]
+    assert sorted(abiertas) == [("GET", "/api/accesos"), ("GET", "/api/me"), ("POST", "/api/accesos")]  # pedir acceso, sí
 
 
 def test_un_equipo_solo_alcanza_sus_rutas_y_en_ninguna_ve_lo_ajeno(cliente):
@@ -136,7 +137,7 @@ def test_un_equipo_solo_alcanza_sus_rutas_y_en_ninguna_ve_lo_ajeno(cliente):
         ("GET", "/api/activos/golden-paths"), ("GET", "/api/activos/golden-paths/vista"), ("POST", "/api/activos/golden-paths"),
         ("GET", "/api/activos/servicios"), ("GET", "/api/activos/servicios/nexpos"), ("GET", "/api/findings"),
         ("GET", "/api/findings/1/events"), ("GET", "/api/incidents"), ("GET", "/api/incidents/1"), ("GET", "/api/incidents/stats"),
-        ("POST", "/api/chat")}
+        ("POST", "/api/chat"), ("GET", "/api/accesos"), ("POST", "/api/accesos")}
 
 
 def test_un_equipo_ve_lo_suyo_y_lo_ajeno_responde_como_si_no_existiera(cliente):
@@ -190,9 +191,9 @@ def test_pendientes_cambios_y_reporte_solo_traen_los_dominios_del_perfil(cliente
 
 def test_el_panel_sabe_que_mostrar_a_cada_perfil(cliente):
     acc = lambda quien: cliente.get("/api/me", headers=cliente.como(quien)).json()["access"]  # noqa: E731
-    assert acc("nexpos")["domains"] == {} and set(acc("nexpos")["sections"]) == set(acceso.SECCIONES_DE_EQUIPO)
+    assert acc("nexpos")["domains"] == {} and set(acc("nexpos")["sections"]) == {*acceso.SECCIONES_DE_EQUIPO, "plataforma/accesos"}
     assert acc("cumplimiento")["sections"] == {"riesgo/cumplimiento": "operador", "plataforma/auditoria": "administrador",
-                                              "plataforma/reportes": "lector"}
+                                              "plataforma/reportes": "lector", "plataforma/accesos": "lector"}
     assert acc("seguridad")["domains"]["riesgo"] == "operador" and acc("seguridad")["sections"]["riesgo/cumplimiento"] == "lector"
     assert "riesgo/hallazgos" in acc("finops+nexpos")["sections"] and "activos/recursos" not in acc("finops+nexpos")["sections"]
 
@@ -248,7 +249,7 @@ def test_ver_como_muestra_lo_mismo_que_el_perfil_y_solo_lee(cliente, monkeypatch
     sin_cache = lambda d: {k: v for k, v in d.items() if k != "source"} if isinstance(d, dict) else d  # noqa: E731
     h = como("admin", "equipo:nexpos")
     for m, r in rutas():
-        if m == "GET" and r not in ("/api/me", "/api/inicio/pendientes"):  # los pendientes son del actor
+        if m == "GET" and r not in ("/api/me", "/api/inicio/pendientes", "/api/accesos"):  # pendientes y solicitudes son del actor
             p = {"params": {"uid": "azure:n"}} if r.endswith("ficha") else {}
             real, visto = cliente.get(r, headers=cliente.como("nexpos"), **p), cliente.get(r, headers=h, **p)
             assert (visto.status_code, AJENO in visto.text) == (real.status_code, False), r
@@ -294,3 +295,43 @@ def test_apagado_rige_el_rol_de_siempre_y_mal_escrito_no_abre_nada(cliente, monk
     monkeypatch.setenv("AUTHZ_TEAMS", "{esto no es json")
     assert cliente.get("/api/findings", headers=cliente.como("nexpos")).status_code == 403
     assert cliente.get("/api/findings", headers=cliente.como("admin")).status_code == 200
+
+
+def test_un_acceso_temporal_suma_el_perfil_aprobado_por_otro_y_vence_solo(cliente):
+    h, admin = cliente.como("nexpos"), cliente.como("admin")
+    pedir = lambda quien, perfil, horas=4: cliente.post("/api/accesos", headers=cliente.como(quien),  # noqa: E731
+                                                       json={"profile": perfil, "hours": horas, "reason": "revisar el gasto del mes"})
+    assert cliente.get("/api/costos/alertas", headers=h).status_code == 403
+    r = pedir("nexpos", "area:finops")
+    assert r.status_code == 201 and r.json()["status"] == "pendiente"
+    id_ = r.json()["id"]
+    assert pedir("nexpos", "area:finops").status_code == 409 and pedir("nexpos", "equipo:nexpos").status_code == 400  # repetido o ya suyo
+    assert pedir("nexpos", "area:inventada").status_code == 400 and pedir("nexpos", "area:soporte", 5).status_code == 400
+    assert pedir("admin", "area:finops").status_code == 400  # ya ve todo
+    assert pedir("nadie", "equipo:sspm").status_code == 201  # sin perfil también se pide
+    # Lo propio no se ve como de otro: nexpos solo ve sus solicitudes; el administrador, todas.
+    assert [x["id"] for x in cliente.get("/api/accesos", headers=h).json()["items"]] == [id_]
+    assert len(cliente.get("/api/accesos", headers=admin).json()["items"]) == 2
+
+    # Aprueba un administrador, y nadie lo suyo ni con "Ver como".
+    for quien in ("nexpos", "plataforma"):
+        assert cliente.post(f"/api/accesos/{id_}/aprobar", headers=cliente.como(quien)).status_code == 403
+    assert cliente.post(f"/api/accesos/{id_}/aprobar", headers={**admin, "X-Ver-Como": "area:plataforma"}).status_code == 403
+    assert any(p["type"] == "acceso" for p in cliente.get("/api/inicio/pendientes", headers=admin).json()["items"])
+    r = cliente.post(f"/api/accesos/{id_}/aprobar", headers=admin).json()
+    assert r["status"] == "aprobado" and r["decided_by"] == "admin@x"
+    assert cliente.post(f"/api/accesos/{id_}/aprobar", headers=admin).status_code == 409
+
+    assert cliente.get("/api/costos/alertas", headers=h).status_code == 200
+    me = cliente.get("/api/me", headers=h).json()["access"]
+    assert me["profiles"] == ["finops"] and me["teams"] == ["nexpos"]
+    assert [x["id"] for x in cliente.get("/api/findings", headers=h).json()["items"]] == [1]  # sigue sin ver lo de otro equipo
+    vence = datetime.fromisoformat(r["expires_at"])
+    assert accesos.vigentes("nexpos", vence - timedelta(minutes=1)) == ["area:finops"] and accesos.vigentes("nexpos", vence) == []
+
+    assert cliente.post(f"/api/accesos/{id_}/revocar", headers=admin).json()["status"] == "revocado"
+    assert cliente.get("/api/costos/alertas", headers=h).status_code == 403
+    with db.session_scope() as s:
+        a = s.query(AuditLog).filter(AuditLog.action == "acceso.aprobar").one()
+        assert (a.actor, a.detail["solicitante"], a.detail["perfil"]) == ("admin@x", "nexpos@x", "area:finops")
+        assert [x.action for x in s.query(AuditLog).order_by(AuditLog.id)].count("acceso.pedir") == 2

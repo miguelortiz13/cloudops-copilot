@@ -46,13 +46,42 @@ test.describe('área de finanzas', () => {
   });
 });
 
-test.describe('sin perfil', () => {
-  test.use({ overrides: perfil({}) });
+const ACCESOS = { configured: true, enabled: true, approver: false, profiles: ['area:finops', 'equipo:nexpos'], hours: [1, 4, 8, 24, 72], items: [] as unknown[] };
+const PEDIDA = { id: 3, requested_by: 'ana@contoso.example', profile: 'equipo:nexpos', hours: 8, reason: 'atender el incidente de pagos', status: 'pendiente',
+  decided_by: null, created_at: '2026-12-01T12:00:00+00:00', expires_at: null };
 
-  test('explica que falta asignarle uno', async ({ page }) => {
+test.describe('sin perfil', () => {
+  let pedidas: unknown[] = [];
+  test.beforeEach(() => { pedidas = []; });
+  test.use({ overrides: { ...perfil({}), 'GET /api/accesos': () => ({ ...ACCESOS, items: pedidas }), 'POST /api/accesos': () => { pedidas = [PEDIDA]; return PEDIDA; } } });
+
+  test('explica que falta asignarle uno y deja pedir un acceso temporal', async ({ page, api }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Tu cuenta no tiene un perfil asignado' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
+    await page.getByLabel('Perfil').selectOption('equipo:nexpos');
+    await page.getByLabel('Por').selectOption('8');
+    await page.getByLabel('Para qué').fill('atender el incidente de pagos');
+    await page.getByRole('button', { name: 'Pedir' }).click();
+    await expect(page.getByText('Esperando aprobación: equipo nexpos por 8 h.')).toBeVisible();
+    expect(api.lastBody('POST /api/accesos')).toEqual({ profile: 'equipo:nexpos', hours: 8, reason: 'atender el incidente de pagos' });
+  });
+});
+
+test.describe('accesos temporales', () => {
+  let estado = 'pendiente';
+  test.beforeEach(() => { estado = 'pendiente'; });
+  test.use({ overrides: {
+    'GET /api/accesos': () => ({ ...ACCESOS, approver: true, actor: 'admin@contoso.example', items: [{ ...PEDIDA, status: estado }] }),
+    'POST /api/accesos/3/aprobar': () => { estado = 'aprobado'; return { ...PEDIDA, status: estado }; },
+  } });
+
+  test('un administrador aprueba y luego puede revocar', async ({ page }) => {
+    await abrir(page, 'plataforma/accesos', 'Accesos temporales');
+    await expect(page.getByText('atender el incidente de pagos', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Aprobar' }).click();
+    await expect(page.getByText('Vigente')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Revocar' })).toBeVisible();
   });
 });
 
