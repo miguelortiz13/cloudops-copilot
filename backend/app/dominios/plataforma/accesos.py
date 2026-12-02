@@ -25,9 +25,11 @@ router = APIRouter(tags=["plataforma"])
 HORAS = (1, 4, 8, 24, 72)
 MAX_PENDIENTES = 3  # por persona: pedir no es una forma de llenar la cola del aprobador
 CACHE_S = 60
+# Cuota mayor de IA por unas horas: multiplica el cupo por hora y por día de quien la pide.
+CUOTAS = ("cuota:2", "cuota:5")
 
-# oid → [(perfil, vence)]. shortcut: en memoria con una réplica; pasar a almacén compartido si el API escala.
-_cache: Optional[Tuple[float, Dict[str, List[Tuple[str, datetime]]]]] = None
+# [(oid, actor, perfil, vence)]. shortcut: en memoria con una réplica; pasar a almacén compartido si el API escala.
+_cache: Optional[Tuple[float, List[Tuple[str, str, str, datetime]]]] = None
 _lock = threading.Lock()
 
 
@@ -41,23 +43,35 @@ def _olvidar() -> None:
         _cache = None
 
 
-def vigentes(oid: Optional[str], ahora: Optional[datetime] = None) -> List[str]:
-    """Los perfiles temporales aprobados y sin vencer de una persona. Si la base falla, ninguno."""
+def _aprobadas(ahora: datetime) -> List[Tuple[str, str, str, datetime]]:
+    """Las concesiones aprobadas y sin vencer. Si la base falla, ninguna."""
     global _cache
-    if not oid or not db.is_configured():
-        return []
-    ahora = ahora or datetime.now(timezone.utc)
     with _lock:
         if _cache is None or time.monotonic() - _cache[0] > CACHE_S:
-            mapa: Dict[str, List[Tuple[str, datetime]]] = {}
+            filas: List[Tuple[str, str, str, datetime]] = []
             try:
                 with db.session_scope() as s:
-                    for c in s.scalars(select(Concesion).where(Concesion.status == "aprobado", Concesion.expires_at > ahora)):
-                        mapa.setdefault(c.requested_oid, []).append((c.profile, _utc(c.expires_at)))
+                    filas = [(c.requested_oid, c.requested_by.lower(), c.profile, _utc(c.expires_at))
+                             for c in s.scalars(select(Concesion).where(Concesion.status == "aprobado", Concesion.expires_at > ahora))]
             except Exception as exc:  # noqa: BLE001 — sin base, nadie gana acceso, pero nadie pierde el suyo
                 print(f"[accesos] No se pudieron leer los accesos temporales: {exc}")
-            _cache = (time.monotonic(), mapa)
-        return [p for p, vence in _cache[1].get(oid, []) if vence > ahora]
+            _cache = (time.monotonic(), filas)
+        return [f for f in _cache[1] if f[3] > ahora]
+
+
+def vigentes(oid: Optional[str], ahora: Optional[datetime] = None) -> List[str]:
+    """Los perfiles temporales aprobados y sin vencer de una persona."""
+    if not oid or not db.is_configured():
+        return []
+    return [p for o, _, p, _ in _aprobadas(ahora or datetime.now(timezone.utc)) if o == oid and p not in CUOTAS]
+
+
+def factor_de_cuota(actor: str, ahora: Optional[datetime] = None) -> int:
+    """Por cuánto se multiplica el cupo de IA de una persona (1 sin cuota mayor vigente)."""
+    if not actor or not db.is_configured():
+        return 1
+    return max([int(p.split(":")[1]) for _, a, p, _ in _aprobadas(ahora or datetime.now(timezone.utc))
+                if a == actor.lower() and p in CUOTAS] or [1])
 
 
 def _estado(c: Concesion, ahora: datetime) -> str:
@@ -70,13 +84,17 @@ def _a_dict(c: Concesion, ahora: datetime) -> Dict[str, Any]:
             "decided_at": _utc(c.decided_at), "expires_at": _utc(c.expires_at)}
 
 
+def etiqueta(perfil: str) -> str:
+    return f"cuota de IA ×{perfil[6:]}" if perfil in CUOTAS else perfil.replace(":", " ")
+
+
 def por_aprobar(actor: str) -> List[Dict[str, Any]]:
     """Pendientes de *Mis pendientes* de un administrador: lo que espera su aprobación y no pidió él."""
     if not db.is_configured():
         return []
     with db.session_scope() as s:
         filas = s.scalars(select(Concesion).where(Concesion.status == "pendiente").order_by(Concesion.created_at)).all()
-        return [{"type": "acceso", "title": f"{c.requested_by} pide {c.profile.replace(':', ' ')} por {c.hours} h",
+        return [{"type": "acceso", "title": f"{c.requested_by} pide {etiqueta(c.profile)} por {c.hours} h",
                  "why": "Acceso temporal esperando aprobación", "urgency": 2, "link": "#/plataforma/accesos",
                  "when": _utc(c.created_at).isoformat(), "detail": c.reason[:400]}
                 for c in filas if c.requested_by.lower() != actor.lower()]
@@ -104,7 +122,7 @@ def _exigir_base() -> None:
 def listar(usuario: Usuario = requiere("lector")):
     """Las solicitudes propias; un administrador ve también las de todos para aprobarlas."""
     if not db.is_configured():
-        return {"configured": False, "items": [], "profiles": [], "hours": list(HORAS), "approver": False}
+        return {"configured": False, "items": [], "profiles": [], "quotas": [], "hours": list(HORAS), "approver": False}
     ahora, aprobador = datetime.now(timezone.utc), _aprobador(usuario)
     with db.session_scope() as s:
         q = select(Concesion).order_by(Concesion.created_at.desc()).limit(200)
@@ -112,24 +130,27 @@ def listar(usuario: Usuario = requiere("lector")):
             q = q.where(Concesion.requested_oid == (usuario.oid or "-"))
         items = [_a_dict(c, ahora) for c in s.scalars(q)]
     return {"configured": True, "enabled": acceso.activo(), "approver": aprobador, "actor": usuario.actor,
-            "profiles": acceso.perfiles_disponibles(), "hours": list(HORAS), "items": items}
+            # Quien ya ve todo no tiene perfiles que pedir, pero sí una cuota mayor de IA.
+            "profiles": acceso.perfiles_disponibles() if acceso.activo() and not usuario.acceso.completo else [],
+            "quotas": list(CUOTAS), "hours": list(HORAS), "items": items}
 
 
 @router.post("/api/accesos", status_code=201)
 def pedir(req: Pedido, usuario: Usuario = requiere("lector")):
     _exigir_base()
-    if not acceso.activo():
-        raise HTTPException(status_code=409, detail="Los perfiles por área no están encendidos: todos ven todo.")
-    if usuario.acceso.completo:
-        raise HTTPException(status_code=400, detail="Ya ves todo: no necesitas un acceso temporal.")
     if not usuario.oid:
         raise HTTPException(status_code=400, detail="Tu sesión no trae un identificador de Entra ID.")
-    if req.profile not in acceso.perfiles_disponibles():
-        raise HTTPException(status_code=400, detail="Ese perfil no existe.")
     if req.hours not in HORAS:
         raise HTTPException(status_code=400, detail=f"Las horas tienen que ser una de {', '.join(map(str, HORAS))}.")
-    if req.profile in usuario.acceso.perfiles or req.profile.partition(":")[2] in usuario.acceso.equipos:
-        raise HTTPException(status_code=400, detail="Ese perfil ya lo tienes.")
+    if req.profile not in CUOTAS:
+        if not acceso.activo():
+            raise HTTPException(status_code=409, detail="Los perfiles por área no están encendidos: todos ven todo.")
+        if usuario.acceso.completo:
+            raise HTTPException(status_code=400, detail="Ya ves todo: no necesitas un acceso temporal.")
+        if req.profile not in acceso.perfiles_disponibles():
+            raise HTTPException(status_code=400, detail="Ese perfil no existe.")
+        if req.profile in usuario.acceso.perfiles or req.profile.partition(":")[2] in usuario.acceso.equipos:
+            raise HTTPException(status_code=400, detail="Ese perfil ya lo tienes.")
     ahora = datetime.now(timezone.utc)
     with db.session_scope() as s:
         mias = s.scalars(select(Concesion).where(Concesion.requested_oid == usuario.oid, Concesion.status == "pendiente")).all()

@@ -118,6 +118,16 @@ variable "role_members" {
   }
 }
 
+variable "access_review_enabled" {
+  description = <<-EOT
+    Revisión trimestral de accesos (fase 8.4): da a la identidad del API el permiso de Microsoft Graph
+    GroupMember.Read.All para leer quién está en cada grupo de rol, área y equipo. Sin él, la revisión
+    muestra solo los accesos temporales y los tokens MCP.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "profiles_enabled" {
   description = <<-EOT
     Filtra el API por área y equipo y asigna a las apps a los miembros de area_members y teams.

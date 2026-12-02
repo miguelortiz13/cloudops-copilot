@@ -62,8 +62,8 @@ export const NAV: { group: string; id: string; items: { id: string; label: strin
       { id: 'plataforma/ia', label: 'IA', icon: <Sparkles size={16} />, role: 'operador' },
       { id: 'plataforma/cuentas', label: 'Cuentas', icon: <Plug size={16} />, role: 'administrador' },
       { id: 'plataforma/auditoria', label: 'Auditoría', icon: <ScrollText size={16} />, role: 'administrador' },
-      // Con perfil limitado, el API la concede aparte para pedir; quien ve todo sin ser administrador no tiene qué pedir.
-      { id: 'plataforma/accesos', label: 'Accesos temporales', icon: <KeyRound size={16} />, role: 'administrador' },
+      // Todos: pedir un perfil o una cuota mayor de IA; el administrador además aprueba y revisa.
+      { id: 'plataforma/accesos', label: 'Accesos temporales', icon: <KeyRound size={16} /> },
       { id: 'plataforma/estado', label: 'Estado', icon: <Activity size={16} />, role: 'administrador' },
     ],
   },

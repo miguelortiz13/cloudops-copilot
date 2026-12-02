@@ -70,10 +70,16 @@ test.describe('sin perfil', () => {
 
 test.describe('accesos temporales', () => {
   let estado = 'pendiente';
-  test.beforeEach(() => { estado = 'pendiente'; });
+  let revisada: string | null = null;
+  test.beforeEach(() => { estado = 'pendiente'; revisada = null; });
   test.use({ overrides: {
     'GET /api/accesos': () => ({ ...ACCESOS, approver: true, actor: 'admin@contoso.example', items: [{ ...PEDIDA, status: estado }] }),
     'POST /api/accesos/3/aprobar': () => { estado = 'aprobado'; return { ...PEDIDA, status: estado }; },
+    'GET /api/accesos/revision': () => ({ configured: true, quarter: '2026-T4', graph_error: null, profiles: [{
+      profile: 'area:finops', temporary: [], mcp_tokens: [{ name: 'claude-code', issued_by: 'admin@contoso.example', expires_at: '2026-12-30T00:00:00+00:00' }],
+      members: [{ oid: 'o1', name: 'Bea', upn: 'bea@contoso.example', decision: revisada, decided_by: revisada && 'admin@contoso.example', self: false }],
+    }] }),
+    'POST /api/accesos/revision': () => { revisada = 'confirmado'; return {}; },
   } });
 
   test('un administrador aprueba y luego puede revocar', async ({ page }) => {
@@ -102,4 +108,26 @@ test.describe('ver como', () => {
 test('sin opciones no se ofrece ver como', async ({ page }) => {
   await abrir(page, 'inicio/resumen', 'Resumen');
   await expect(page.getByLabel('Ver como')).toHaveCount(0);
+});
+
+test.describe('revisión y cuota', () => {
+  let revisada: string | null = null;
+  test.beforeEach(() => { revisada = null; });
+  test.use({ overrides: {
+    'GET /api/accesos': () => ({ ...ACCESOS, profiles: [], quotas: ['cuota:2', 'cuota:5'], approver: true, actor: 'admin@contoso.example' }),
+    'GET /api/accesos/revision': () => ({ configured: true, quarter: '2026-T4', graph_error: null, profiles: [{
+      profile: 'area:finops', temporary: [], mcp_tokens: [{ name: 'claude-code', issued_by: 'admin@contoso.example', expires_at: '2026-12-30T00:00:00+00:00' }],
+      members: [{ oid: 'o1', name: 'Bea', upn: 'bea@contoso.example', decision: revisada, decided_by: revisada && 'admin@contoso.example', self: false }],
+    }] }),
+    'POST /api/accesos/revision': () => { revisada = 'confirmado'; return {}; },
+  } });
+
+  test('el administrador confirma a alguien del área y puede pedir una cuota mayor de IA', async ({ page, api }) => {
+    await abrir(page, 'plataforma/accesos', 'Accesos temporales');
+    await expect(page.getByText('Token MCP de admin@contoso.example')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirmar a bea@contoso.example' }).click();
+    await expect(page.getByText('Confirmado', { exact: true })).toBeVisible();
+    expect(api.lastBody('POST /api/accesos/revision')).toEqual({ profile: 'area:finops', member_oid: 'o1', decision: 'confirmado' });
+    await expect(page.getByLabel('Perfil').locator('option')).toHaveText(['Cuota de IA ×2', 'Cuota de IA ×5']);
+  });
 });

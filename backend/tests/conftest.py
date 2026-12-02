@@ -44,6 +44,15 @@ try:
         from app.providers.azure.client import AzureClient
 
         monkeypatch.setattr(AzureClient, "connect_azure", lambda self: None)
+        # Ni Microsoft Graph (revisión de accesos): sin miembros, salvo la prueba que los simula.
+        from app.dominios.plataforma import accesos, revision
+
+        def _sin_graph(grupo):
+            raise RuntimeError("sin Graph en las pruebas")
+
+        monkeypatch.setattr(revision, "_miembros", _sin_graph)
+        revision._olvidar()
+        accesos._olvidar()
 
     @pytest.fixture(autouse=True)
     def _ajustes_aislados(monkeypatch, tmp_path):

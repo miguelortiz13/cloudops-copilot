@@ -120,7 +120,8 @@ def test_sin_perfil_solo_sabe_quien_es(cliente):
     h = cliente.como("nadie")
     assert cliente.get("/api/me", headers=h).json()["access"] == {"limited": True, "domains": {}, "sections": {}, "profiles": [], "teams": []}
     abiertas = [x for x in rutas() if cliente.request(*x, headers=h, json={}).status_code != 403]
-    assert sorted(abiertas) == [("GET", "/api/accesos"), ("GET", "/api/me"), ("POST", "/api/accesos")]  # pedir acceso, sí
+    assert sorted(abiertas) == [("GET", "/api/accesos"), ("GET", "/api/accesos/revision"), ("GET", "/api/me"),
+                                ("POST", "/api/accesos"), ("POST", "/api/accesos/revision")]  # pedir acceso y la revisión, sí
 
 
 def test_un_equipo_solo_alcanza_sus_rutas_y_en_ninguna_ve_lo_ajeno(cliente):
@@ -137,7 +138,8 @@ def test_un_equipo_solo_alcanza_sus_rutas_y_en_ninguna_ve_lo_ajeno(cliente):
         ("GET", "/api/activos/golden-paths"), ("GET", "/api/activos/golden-paths/vista"), ("POST", "/api/activos/golden-paths"),
         ("GET", "/api/activos/servicios"), ("GET", "/api/activos/servicios/nexpos"), ("GET", "/api/findings"),
         ("GET", "/api/findings/1/events"), ("GET", "/api/incidents"), ("GET", "/api/incidents/1"), ("GET", "/api/incidents/stats"),
-        ("POST", "/api/chat"), ("GET", "/api/accesos"), ("POST", "/api/accesos")}
+        ("POST", "/api/chat"), ("GET", "/api/accesos"), ("POST", "/api/accesos"),
+        ("GET", "/api/accesos/revision"), ("POST", "/api/accesos/revision")}
 
 
 def test_un_equipo_ve_lo_suyo_y_lo_ajeno_responde_como_si_no_existiera(cliente):
@@ -249,7 +251,7 @@ def test_ver_como_muestra_lo_mismo_que_el_perfil_y_solo_lee(cliente, monkeypatch
     sin_cache = lambda d: {k: v for k, v in d.items() if k != "source"} if isinstance(d, dict) else d  # noqa: E731
     h = como("admin", "equipo:nexpos")
     for m, r in rutas():
-        if m == "GET" and r not in ("/api/me", "/api/inicio/pendientes", "/api/accesos"):  # pendientes y solicitudes son del actor
+        if m == "GET" and r not in ("/api/me", "/api/inicio/pendientes", "/api/accesos", "/api/accesos/revision"):  # pendientes y solicitudes son del actor
             p = {"params": {"uid": "azure:n"}} if r.endswith("ficha") else {}
             real, visto = cliente.get(r, headers=cliente.como("nexpos"), **p), cliente.get(r, headers=h, **p)
             assert (visto.status_code, AJENO in visto.text) == (real.status_code, False), r
@@ -335,3 +337,61 @@ def test_un_acceso_temporal_suma_el_perfil_aprobado_por_otro_y_vence_solo(client
         a = s.query(AuditLog).filter(AuditLog.action == "acceso.aprobar").one()
         assert (a.actor, a.detail["solicitante"], a.detail["perfil"]) == ("admin@x", "nexpos@x", "area:finops")
         assert [x.action for x in s.query(AuditLog).order_by(AuditLog.id)].count("acceso.pedir") == 2
+
+
+def test_una_cuota_mayor_de_ia_multiplica_el_cupo_mientras_dura(cliente, monkeypatch):
+    from app.llm import limits
+
+    monkeypatch.setattr(config, "LLM_MAX_REQUESTS_PER_HOUR", 2)
+    limits.reiniciar()
+    gastar = lambda: [limits.consumir("finops@x", factor=accesos.factor_de_cuota("finops@x")) for _ in range(3)]  # noqa: E731
+    with pytest.raises(limits.LimiteExcedido):
+        gastar()
+    # La pide incluso quien ve todo; la aprueba otro administrador.
+    r = cliente.post("/api/accesos", headers=cliente.como("finops"), json={"profile": "cuota:5", "hours": 1, "reason": "cierre de mes con el chat"})
+    assert r.status_code == 201
+    assert cliente.post("/api/accesos", headers=cliente.como("admin"), json={"profile": "cuota:9", "hours": 1, "reason": "no existe esa"}).status_code == 400
+    assert "cuota de IA ×5" in str(cliente.get("/api/inicio/pendientes", headers=cliente.como("admin")).json())
+    cliente.post(f"/api/accesos/{r.json()['id']}/aprobar", headers=cliente.como("admin"))
+    assert accesos.factor_de_cuota("FINOPS@x") == 5 and accesos.vigentes("finops") == []  # no es un perfil
+    limits.reiniciar()
+    gastar()  # 3 de 10
+    vence = datetime.fromisoformat(cliente.get("/api/accesos", headers=cliente.como("admin")).json()["items"][0]["expires_at"])
+    assert accesos.factor_de_cuota("finops@x", vence) == 1
+
+
+def test_la_revision_trimestral_confirma_quien_tiene_que_y_nadie_lo_suyo(cliente, monkeypatch):
+    from app.dominios.plataforma import revision
+
+    personas = ["admin", "nexpos", "sspm", "finops", "ana+finops"]
+    grupos_de = lambda quien: [ADMIN] if quien == "admin" else [GRUPOS[g] for g in quien.split("+") if g in GRUPOS]  # noqa: E731
+    monkeypatch.setattr(revision, "_miembros", lambda gid: [{"oid": p, "name": p, "upn": f"{p}@x"} for p in personas
+                                                            if gid.lower() in [g.lower() for g in grupos_de(p)]])
+    revision._olvidar()
+    ver = lambda quien: {p["profile"]: p for p in cliente.get("/api/accesos/revision", headers=cliente.como(quien)).json()["profiles"]}  # noqa: E731
+    todo = ver("admin")
+    assert [m["oid"] for m in todo["area:finops"]["members"]] == ["finops", "ana+finops"] and "rol:administrador" in todo
+    # Un miembro revisa su grupo y nada más; un equipo, su equipo; un acceso temporal no cuenta como miembro.
+    assert set(ver("finops")) == {"area:finops"} and set(ver("nexpos")) == {"equipo:nexpos"} and ver("soporte") == {}
+    decidir = lambda quien, perfil, oid, d="confirmado": cliente.post("/api/accesos/revision", headers=cliente.como(quien),  # noqa: E731
+                                                                     json={"profile": perfil, "member_oid": oid, "decision": d})
+    assert decidir("finops", "area:finops", "finops").status_code == 403  # lo suyo, no
+    assert decidir("nexpos", "area:finops", "finops").status_code == 403  # otro grupo, no
+    assert decidir("finops", "area:finops", "nexpos").status_code == 404  # no está en el grupo
+    pendientes_de = lambda quien: str(cliente.get("/api/inicio/pendientes", headers=cliente.como(quien)).json())  # noqa: E731
+    assert "1 sin confirmar" in pendientes_de("finops")  # ana; lo suyo no cuenta
+    assert decidir("finops", "area:finops", "ana+finops").status_code == 200
+    assert "sin confirmar" not in pendientes_de("finops")
+    assert decidir("admin", "area:finops", "finops", "quitar").status_code == 200
+    assert decidir("admin", "area:finops", "finops").status_code == 200 and decidir("admin", "area:finops", "finops", "quitar").status_code == 200
+    filas = {m["oid"]: m["decision"] for m in ver("admin")["area:finops"]["members"]}
+    assert filas == {"finops": "quitar", "ana+finops": "confirmado"}
+    pendientes = [p["title"] for p in cliente.get("/api/inicio/pendientes", headers=cliente.como("admin")).json()["items"] if p["type"] == "revision"]
+    assert "Quitar a finops@x de area finops" in pendientes
+    with db.session_scope() as s:
+        assert [a.action for a in s.query(AuditLog).filter(AuditLog.action.like("acceso.revision.%"))].count("acceso.revision.quitar") == 2
+    # Sin Graph, la página lo dice y no deja decidir.
+    monkeypatch.setattr(revision, "_miembros", lambda gid: (_ for _ in ()).throw(RuntimeError("Graph respondió 403")))
+    revision._olvidar()
+    assert "Graph respondió 403" in cliente.get("/api/accesos/revision", headers=cliente.como("admin")).json()["graph_error"]
+    assert decidir("admin", "area:finops", "finops").status_code == 503

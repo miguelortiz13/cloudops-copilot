@@ -50,7 +50,7 @@ REGLAS: List[Tuple[Optional[str], str, str]] = [
     # Emitir un token MCP es dar acceso: solo administradores.
     (None, r"/api/ia/mcp/.+", PROPIETARIO),
     # Pedir un acceso temporal lo puede cualquiera (ver `decidir`); aprobarlo, solo un administrador.
-    (None, r"/api/accesos", COMUN),
+    (None, r"/api/accesos(/revision)?", COMUN),
     (None, r"/api/accesos/\d+/(aprobar|rechazar|revocar)", PROPIETARIO),
     (None, r"/api/inicio/.+", "inicio"),
     (None, r"/api/settings/incidents", "operacion"),
@@ -215,7 +215,7 @@ def decidir(a: Acceso, metodo: str, ruta: str) -> Optional[Decision]:
     """Cómo entra a la ruta, o None si no puede."""
     if a.completo:
         return Decision(None, None)
-    if (ruta == "/api/me" and metodo == "GET") or (ruta == "/api/accesos" and metodo in ("GET", "POST")):
+    if (ruta == "/api/me" and metodo == "GET") or (ruta in ("/api/accesos", "/api/accesos/revision") and metodo in ("GET", "POST")):
         return Decision("lector", None)
     destino = regla(metodo, ruta)
     if destino is None or destino == PROPIETARIO:

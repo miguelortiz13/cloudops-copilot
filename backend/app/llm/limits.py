@@ -35,10 +35,13 @@ def _limites() -> Tuple[int, int]:
     return config.LLM_MAX_REQUESTS_PER_HOUR, config.LLM_MAX_REQUESTS_PER_DAY
 
 
-def consumir(usuario: str, ahora: Optional[float] = None, por_hora: Optional[int] = None) -> Dict[str, int]:
-    """Registra una peticion o lanza LimiteExcedido. Devuelve lo que queda. `por_hora`: un tope propio menor."""
+def consumir(usuario: str, ahora: Optional[float] = None, por_hora: Optional[int] = None, factor: int = 1) -> Dict[str, int]:
+    """
+    Registra una peticion o lanza LimiteExcedido. Devuelve lo que queda. `por_hora`: un tope propio menor.
+    `factor`: cuota mayor aprobada (fase 8.4), multiplica los limites generales.
+    """
     ahora = time.time() if ahora is None else ahora
-    general, por_dia = _limites()
+    general, por_dia = (n * factor for n in _limites())
     por_hora = min(por_hora, general or por_hora) if por_hora else general
     with _lock:
         marcas = _uso[usuario]
@@ -74,8 +77,10 @@ def exigir_cupo(usuario: str) -> None:
 
     if not llm.disponible():
         return
+    from app.dominios.plataforma.accesos import factor_de_cuota
+
     try:
-        consumir(usuario)
+        consumir(usuario, factor=factor_de_cuota(usuario))
     except LimiteExcedido as exc:
         minutos = max(1, round(exc.reintentar_en / 60))
         raise HTTPException(
