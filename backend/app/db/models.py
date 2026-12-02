@@ -363,6 +363,27 @@ class GoldenPathRequest(Base):
     checked_sha: Mapped[Optional[str]] = mapped_column(String(40))
     check_ok: Mapped[Optional[bool]] = mapped_column()
     check_detail: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    # Fase 9.1: tipo de solicitud (complemento o especial), quién la pidió y la decisión del administrador.
+    kind: Mapped[str] = mapped_column(String(20), default="complemento", server_default="complemento")
+    requested_oid: Mapped[Optional[str]] = mapped_column(String(64))
+    decided_by: Mapped[Optional[str]] = mapped_column(Unicode(320))
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    auto_approved: Mapped[Optional[bool]] = mapped_column()
+
+
+class GoldenPathEvent(Base):
+    """Línea de tiempo de una solicitud de infraestructura (fase 9.1): cada cambio de estado y cada comentario."""
+
+    __tablename__ = "golden_path_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("golden_path_requests.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor: Mapped[str] = mapped_column(Unicode(320))
+    event: Mapped[str] = mapped_column(String(30))  # creada, aprobada, rechazada, cambios_pedidos, reenviada, comentario...
+    from_status: Mapped[Optional[str]] = mapped_column(String(20))
+    to_status: Mapped[Optional[str]] = mapped_column(String(20))
+    comment: Mapped[Optional[str]] = mapped_column(UnicodeText)
 
 
 class Service(Base):

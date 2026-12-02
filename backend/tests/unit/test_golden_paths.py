@@ -91,13 +91,23 @@ def cliente(tmp_path, monkeypatch):
     monkeypatch.setattr(github_app, "_pedir", c.github)
     c.como = lambda quien: {"Authorization": f"Bearer {quien}"}
     c.pedir = lambda quien="nexpos", **k: c.post("/api/activos/golden-paths", headers=c.como(quien), json={**PEDIDO, **k})
+    c.aprobar = lambda id_, comentario=None: c.post(f"/api/activos/golden-paths/{id_}/aprobar", headers=c.como("admin"), json={"comment": comentario})
+
+    def aprobado(quien="nexpos", **k):
+        """Pide y, si queda en revisión, la aprueba el administrador: así sale el PR (fase 9.1)."""
+        r = c.pedir(quien, **k)
+        return c.aprobar(r.json()["id"]) if r.status_code == 201 and r.json()["status"] == "en_revision" else r
+
+    c.aprobado = aprobado
     yield c
     db.reset_engine()
 
 
 def test_un_equipo_pide_una_base_y_el_pr_sale_con_lo_justo(cliente):
     r = cliente.pedir()
-    assert r.status_code == 201 and r.json()["status"] == "abierto" and r.json()["pr_number"] == 5
+    assert r.status_code == 201 and r.json()["status"] == "en_revision" and cliente.github.llamadas == []  # nada sale sin aprobar
+    r = cliente.aprobar(r.json()["id"])
+    assert r.status_code == 200 and r.json()["status"] == "abierto" and r.json()["pr_number"] == 5
     # El token de la instalación solo alcanza ese repositorio y esos permisos.
     assert cliente.github.cuerpo("POST", "/access_tokens") == {
         "repositories": ["nexpos"], "permissions": {"contents": "write", "pull_requests": "write"}}
@@ -111,16 +121,16 @@ def test_un_equipo_pide_una_base_y_el_pr_sale_con_lo_justo(cliente):
         assert "@" not in publicado and "pedidos en línea" not in publicado
     assert not any("merge" in r for _, r, *_ in cliente.github.llamadas)
     with db.session_scope() as s:
-        a = s.query(AuditLog).filter(AuditLog.action == "golden_path.pedir").one()
+        a = s.query(AuditLog).filter(AuditLog.action == "solicitud.crear").one()
         assert (a.actor, a.outcome, a.detail["motivo"]) == ("nexpos@x.com", "ok", "pedidos en línea")
 
 
 def test_en_un_repositorio_privado_el_dueno_es_quien_pide_y_si_resulta_publico_no_se_escribe(cliente):
-    r = cliente.pedir("sspm", project="sspm").json()
+    r = cliente.aprobado("sspm", project="sspm").json()
     assert r["status"] == "error" and "no lo es" in r["error"]
     assert not [m for m, ruta, *_ in cliente.github.llamadas if m in ("PUT", "POST") and "access_tokens" not in ruta]
     cliente.github.privado = True
-    assert cliente.pedir("sspm", project="sspm").json()["status"] == "abierto"
+    assert cliente.aprobado("sspm", project="sspm").json()["status"] == "abierto"
     assert 'owner       = "sspm@x.com"' in base64.b64decode(cliente.github.cuerpo("PUT", "/contents/")["content"]).decode()
     assert cliente.github.cuerpo("POST", "/pulls")["head"].startswith("fix/golden-path-")
 
@@ -162,17 +172,17 @@ def test_topes_repetidos_y_guardrails(cliente):
 
 def test_un_fallo_de_github_queda_en_la_solicitud_y_no_deja_rama(cliente):
     cliente.github.fallar = "/repos/acme/nexpos/pulls"
-    r = cliente.pedir()
-    assert r.status_code == 201 and r.json()["status"] == "error" and "422" in r.json()["error"]
+    r = cliente.aprobado()
+    assert r.status_code == 200 and r.json()["status"] == "error" and "422" in r.json()["error"]
     assert ("DELETE", "/repos/acme/nexpos/git/refs/heads/feature/golden-path-1-db-orders") in [(m, r) for m, r, *_ in cliente.github.llamadas]
     cliente.github.fallar, cliente.github.existe = None, True
-    assert "Ya existe" in cliente.pedir().json()["error"]
+    assert "Ya existe" in cliente.aprobado().json()["error"]
     cliente.github.existe = False
-    assert cliente.pedir().json()["status"] == "abierto"  # un intento fallido no ocupa el nombre
+    assert cliente.aprobado().json()["status"] == "abierto"  # un intento fallido no ocupa el nombre
 
 
 def test_el_estado_del_pr_se_actualiza_sin_preguntar_de_mas(cliente):
-    cliente.pedir()
+    cliente.aprobado()
     cliente.github.pr = {"state": "closed", "merged_at": "2026-12-02T00:00:00Z"}
     ver = lambda: cliente.get("/api/activos/golden-paths", headers=cliente.como("nexpos")).json()["items"][0]["status"]  # noqa: E731
     assert ver() == "abierto"  # recién mirado
@@ -220,12 +230,12 @@ def test_secretos_y_servicio(cliente):
     ver = cliente.get("/api/activos/golden-paths", headers=cliente.como("admin")).json()["projects"]
     assert {p["id"]: "servicio" in p["paths"] for p in ver} == {"nexpos": True, "sspm": False}
     assert "Container Apps" in cliente.pedir("plataforma", project="sspm", path="servicio").json()["detail"]
-    assert cliente.pedir(path="servicio", name="pagos").json()["status"] == "abierto"
+    assert cliente.aprobado(path="servicio", name="pagos").json()["status"] == "abierto"
 
 
 def test_el_check_del_pr_revisa_el_archivo_cada_vez_que_cambia(cliente):
     luego = lambda m: datetime.now(timezone.utc) + timedelta(minutes=m)  # noqa: E731
-    cliente.pedir(path="almacenamiento", size_gb=10)
+    cliente.aprobado(path="almacenamiento", size_gb=10)
     assert cliente.github.checks() == [("c1", "success", "Código generado por la plataforma: cumple los guardrails")]
     golden_paths.actualizar(luego(3))
     assert len(cliente.github.checks()) == 1  # la misma cabeza no se revisa dos veces
@@ -258,7 +268,7 @@ def test_el_check_del_pr_revisa_el_archivo_cada_vez_que_cambia(cliente):
 
 def test_sin_permiso_de_checks_el_pr_se_abre_igual(cliente):
     cliente.github.fallar = "/repos/acme/nexpos/statuses/c1"
-    r = cliente.pedir().json()
+    r = cliente.aprobado().json()
     assert r["status"] == "abierto" and r["check_ok"] is None
 
 
@@ -266,3 +276,78 @@ def test_el_entorno_de_container_apps_tambien_va_al_codigo_validado(monkeypatch)
     for malo in ("module.cae.id }", "var.x", 'module.cae.id"\nresource', "module.cae"):
         monkeypatch.setenv("GOLDEN_PATHS", json.dumps({"nexpos": {**PROYECTOS["nexpos"], "container_app_environment": malo}}))
         assert golden_paths.proyectos() == {}, malo
+
+
+# ---------------------------------------------------------------- flujo de solicitudes (fase 9.1)
+
+def test_el_flujo_completo_queda_en_la_linea_de_tiempo(cliente, monkeypatch):
+    from app.core import avisos
+
+    avisados = []
+    monkeypatch.setenv("NOTIFY_WEBHOOK_URL", "https://hooks.slack.com/x")
+    monkeypatch.setattr(avisos, "publicar", lambda url, m, **k: avisados.append(m["titulo"]) or "enviado")
+    admin, equipo = cliente.como("admin"), cliente.como("nexpos")
+    pendientes = lambda h: [p["title"] for p in cliente.get("/api/inicio/pendientes", headers=h).json()["items"] if p["type"] == "solicitud"]  # noqa: E731
+    accion = lambda id_, a, h, **body: cliente.post(f"/api/activos/golden-paths/{id_}/{a}", headers=h, json=body)  # noqa: E731
+
+    id_ = cliente.pedir().json()["id"]
+    assert avisados == [f"Solicitud #{id_} espera tu revisión"] and pendientes(admin) == [f"Solicitud #{id_}: Base de datos SQL orders en nexpos"]
+    # Decide solo el administrador; rechazar o pedir cambios exige decir por qué.
+    assert accion(id_, "aprobar", equipo).status_code == 403 and accion(id_, "aprobar", cliente.como("plataforma")).status_code == 403
+    assert accion(id_, "cambios", admin).status_code == 400
+    assert accion(id_, "cambios", admin, comment="Usa un nombre que diga para qué es").json()["status"] == "cambios_pedidos"
+    assert pendientes(equipo) == [f"Solicitud #{id_}: plataforma pide cambios"] and pendientes(admin) == []
+    assert accion(id_, "aprobar", admin).status_code == 400  # ya no está en revisión
+    assert accion(id_, "comentar", equipo, comment="¿Sirve 'pedidos'?").status_code == 200
+    r = accion(id_, "reenviar", equipo, name="pedidos", comment="Cambiado a pedidos").json()
+    assert (r["status"], r["name"]) == ("en_revision", "pedidos")
+    r = accion(id_, "aprobar", admin, comment="Adelante").json()
+    assert r["status"] == "abierto" and r["decided_by"] == "admin@x.com" and r["can"]["decide"] is False
+    assert [(e["event"], e["actor"], e["to"]) for e in r["events"]] == [
+        ("creada", "nexpos@x.com", "en_revision"), ("cambios_pedidos", "admin@x.com", "cambios_pedidos"),
+        ("comentario", "nexpos@x.com", None), ("reenviada", "nexpos@x.com", "en_revision"),
+        ("aprobada", "admin@x.com", "aprobada"), ("pr_abierto", "política de plataforma", "abierto")]
+    assert r["events"][1]["comment"] == "Usa un nombre que diga para qué es"
+    assert f"Solicitud #{id_}: PR abierto" in avisados
+    with db.session_scope() as s:
+        acciones = [a.action for a in s.query(AuditLog).filter(AuditLog.action.like("solicitud.%")).order_by(AuditLog.id)]
+    assert acciones == ["solicitud.crear", "solicitud.cambios", "solicitud.comentar", "solicitud.reenviar", "solicitud.aprobar"]
+
+
+def test_otro_equipo_no_ve_ni_comenta_y_rechazar_o_cancelar_cierra(cliente):
+    id_ = cliente.pedir().json()["id"]
+    otro = cliente.como("sspm")
+    assert cliente.get(f"/api/activos/golden-paths/{id_}", headers=otro).status_code == 404
+    assert cliente.post(f"/api/activos/golden-paths/{id_}/comentar", headers=otro, json={"comment": "hola"}).status_code == 404
+    assert cliente.post(f"/api/activos/golden-paths/{id_}/rechazar", headers=cliente.como("admin"), json={"comment": "No hace falta"}).json()["status"] == "rechazada"
+    assert cliente.post(f"/api/activos/golden-paths/{id_}/cancelar", headers=cliente.como("nexpos"), json={}).status_code == 400
+    id2 = cliente.pedir(name="otra").json()["id"]
+    assert cliente.post(f"/api/activos/golden-paths/{id2}/cancelar", headers=cliente.como("nexpos"), json={"comment": "ya no"}).json()["status"] == "cancelada"
+    assert cliente.github.llamadas == []
+
+
+def test_dev_y_lo_del_administrador_se_aprueban_por_politica(cliente, monkeypatch):
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({**PROYECTOS, "nexpos": {**PROYECTOS["nexpos"], "environment": "dev"}}))
+    r = cliente.pedir().json()
+    assert (r["status"], r["auto_approved"], r["decided_by"]) == ("abierto", True, "política de plataforma")
+    assert "Entorno dev" in next(e["comment"] for e in r["events"] if e["event"] == "aprobada")
+    # Una especial nunca se aprueba sola en dev; lo que pide el administrador, sí (nadie más podría aprobarlo).
+    assert cliente.pedir(kind="especial", path=None, name="redis-cache", cost_usd=15).json()["status"] == "en_revision"
+    assert cliente.aprobado("admin", project="sspm", name="admdb").json()["auto_approved"] is True
+
+
+def test_una_especial_se_aprueba_sin_pr_y_un_pr_fallido_se_reintenta(cliente):
+    sin_costo = cliente.pedir(kind="especial", path=None, name="redis-cache")
+    assert sin_costo.status_code == 400 and "costo" in sin_costo.json()["detail"]
+    r = cliente.pedir(kind="especial", path=None, name="redis-cache", cost_usd=15, reason="caché de sesiones del POS").json()
+    assert (r["kind"], r["status"], r["label"]) == ("especial", "en_revision", "Especial: redis-cache")
+    r = cliente.aprobar(r["id"], "Como excepción hasta que exista el módulo").json()
+    assert r["status"] == "aprobada" and cliente.github.llamadas == []
+
+    cliente.github.fallar = "/repos/acme/nexpos/pulls"
+    r = cliente.aprobado(name="base2").json()
+    assert r["status"] == "error" and any("no se pudo abrir" in p["title"] for p in
+                                          cliente.get("/api/inicio/pendientes", headers=cliente.como("admin")).json()["items"])
+    cliente.github.fallar = None
+    r = cliente.post(f"/api/activos/golden-paths/{r['id']}/reintentar", headers=cliente.como("admin"), json={}).json()
+    assert r["status"] == "abierto" and [e["event"] for e in r["events"]][-2:] == ["reintento", "pr_abierto"]

@@ -58,6 +58,11 @@ class PedidoInvalido(ValueError):
     pass
 
 
+def _utc(d: Optional[datetime]) -> Optional[datetime]:
+    """SQLite devuelve fechas sin zona; SQL Server, con zona."""
+    return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
+
+
 def proyectos() -> Dict[str, Dict[str, Any]]:
     """Proyecto → {repo, base, environment, location, sql_location, branch_prefix, private}. Lo mal escrito no se ofrece."""
     try:
@@ -210,32 +215,20 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
 
 
 def _publica(f: Solicitud) -> Dict[str, Any]:
-    return {"id": f.id, "path": f.path, "project": f.project, "name": f.name, "reason": f.reason, "status": f.status,
-            "requested_by": f.requested_by, "created_at": f.created_at.isoformat(), "repo": f.repo, "pr_number": f.pr_number,
-            "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error, "check_ok": f.check_ok, "check_detail": f.check_detail}
+    return {"id": f.id, "kind": f.kind or "complemento", "path": f.path, "project": f.project, "name": f.name, "size_gb": f.size_gb,
+            "reason": f.reason, "status": f.status, "requested_by": f.requested_by, "created_at": f.created_at.isoformat(),
+            "updated_at": f.updated_at.isoformat() if f.updated_at else None, "repo": f.repo, "pr_number": f.pr_number,
+            "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error, "check_ok": f.check_ok, "check_detail": f.check_detail,
+            "decided_by": f.decided_by, "auto_approved": bool(f.auto_approved)}
 
 
-def pedir(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], motivo: str) -> Dict[str, Any]:
-    """Valida, registra la solicitud y abre el PR. La solicitud queda registrada aunque GitHub falle."""
-    previa = generar(camino, proyecto, nombre, gb, None, usuario.actor)
-    if not previa["ok"]:
-        raise PedidoInvalido("No cumple: " + "; ".join(f"{x['label']} ({x['detail']})" for x in previa["guardrails"] if not x["ok"]))
-    p, ahora = proyectos()[proyecto], datetime.now(timezone.utc)
+def abrir(id_: int) -> Dict[str, Any]:
+    """Abre el PR de una solicitud aprobada (fase 9.1: el flujo lo llama al aprobar). Un fallo de GitHub queda en ella."""
     with db.session_scope() as s:
-        # Lo que quedó "creando" (el proceso murió a medias) deja de contar a los 10 minutos.
-        vivas = select(Solicitud).where(Solicitud.project == proyecto, (Solicitud.status == "abierto") | (
-            (Solicitud.status == "creando") & (Solicitud.created_at > ahora - timedelta(minutes=10))))
-        abiertas = list(s.scalars(vivas))
-        if any(x.path == camino and x.name == nombre for x in abiertas):
-            raise PedidoInvalido("Ya hay una solicitud en curso con ese nombre.")
-        if len(abiertas) >= MAX_EN_CURSO:
-            raise PedidoInvalido(f"El proyecto ya tiene {MAX_EN_CURSO} solicitudes en curso: revisa esos PR primero.")
-        fila = Solicitud(path=camino, project=proyecto, name=nombre, size_gb=gb if camino == "almacenamiento" else None, reason=motivo,
-                         status="creando", requested_by=usuario.actor, repo=p["repo"], created_at=ahora, updated_at=ahora, cost_usd=previa["cost_usd"])
-        s.add(fila)
-        s.flush()
-        id_ = fila.id
-    g = generar(camino, proyecto, nombre, gb, id_, usuario.actor)
+        fila = s.get(Solicitud, id_)
+        camino, proyecto, nombre, gb, solicitante = fila.path, fila.project, fila.name, fila.size_gb, fila.requested_by
+        fila.status, fila.error, fila.updated_at = "creando", None, datetime.now(timezone.utc)
+    p, g = proyectos()[proyecto], generar(camino, proyecto, nombre, gb, id_, solicitante)
     try:
         titulo = f"feat(infra): {CAMINOS[camino]['label']} {nombre}"
         numero, url, sha = github_app.abrir_pr(

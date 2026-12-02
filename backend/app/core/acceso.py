@@ -52,6 +52,8 @@ REGLAS: List[Tuple[Optional[str], str, str]] = [
     # Pedir un acceso temporal lo puede cualquiera (ver `decidir`); aprobarlo, solo un administrador.
     (None, r"/api/accesos(/revision)?", COMUN),
     (None, r"/api/accesos/\d+/(aprobar|rechazar|revocar)", PROPIETARIO),
+    # Decidir sobre una solicitud de infraestructura es del administrador (fase 9.1).
+    ("POST", r"/api/activos/golden-paths/\d+/(aprobar|rechazar|cambios|reintentar)", PROPIETARIO),
     (None, r"/api/inicio/.+", "inicio"),
     (None, r"/api/settings/incidents", "operacion"),
     (None, r"/api/settings/k8s/[^/]+", "activos"),
@@ -71,8 +73,8 @@ RUTAS_DE_EQUIPO: List[Tuple[str, str, str]] = [
     ("GET", r"/api/activos/(recursos|ficha|servicios(/[a-z0-9-]+)?)", "activos"),
     ("POST", r"/api/activos/ficha/explicacion", "activos"),
     # Pedir no cambia nada en la nube: abre un PR en el repositorio de su proyecto.
-    ("GET", r"/api/activos/golden-paths(/vista)?", "activos"),
-    ("POST", r"/api/activos/golden-paths", "activos"),
+    ("GET", r"/api/activos/golden-paths(/vista|/\d+)?", "activos"),
+    ("POST", r"/api/activos/golden-paths(/\d+/(comentar|reenviar|cancelar))?", "activos"),
     ("GET", r"/api/findings(/\d+/events)?", "riesgo"),
     ("GET", r"/api/incidents(/\d+|/stats)?", "operacion"),
 ]
