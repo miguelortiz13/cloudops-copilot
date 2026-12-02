@@ -29,7 +29,7 @@ def canal(monkeypatch, tmp_path):
     enviados = []
 
     def post(url, json=None, timeout=None, data=None, files=None):
-        enviados.append({"json": json, "data": data, "files": files})
+        enviados.append({"url": url, "json": json, "data": data, "files": files})
         return SimpleNamespace(status_code=500 if "falla" in url else 204)
 
     monkeypatch.setattr(notify.requests, "post", post)
@@ -111,3 +111,23 @@ def test_al_canal_solo_salen_enlaces_del_panel(canal, monkeypatch):
     assert embed["url"] == "https://panel.example"
     assert embed["description"] == ("Ver [la causa](https://panel.example/#/operacion/incidentes/1) y entra aquí\n"
                                     "o [enlace quitado]")
+
+
+def test_cada_area_con_canal_recibe_los_avisos_de_los_dominios_que_ve(canal, monkeypatch):
+    monkeypatch.setenv("NOTIFY_AREA_WEBHOOKS", '{"soporte": "https://hooks.slack.com/soporte", "Seguridad": "https://discord.com/api/webhooks/falla/s",'
+                                               ' "finops": "https://hooks.slack.com/finops", "direccion": "http://inseguro", "inventada": "https://x"}')
+    assert set(avisos.canales_por_area()) == {"soporte", "seguridad", "finops"}  # sin https o sin área, nada
+    # Un incidente: operación la ven soporte y seguridad. El canal de seguridad falla y no frena al general ni a soporte.
+    assert avisos.publicar(DISCORD, MENSAJE, dominio="operacion", tipo="incidente", severidad="alta", clave="i1") == "enviado"
+    assert [e["url"] for e in canal] == [DISCORD, "https://discord.com/api/webhooks/falla/s", "https://hooks.slack.com/soporte"]
+    areas = {e["area"]: (e["enviado"], bool(e["error"])) for e in avisos.registro() if e["area"]}
+    assert areas == {"soporte": (True, False), "seguridad": (False, True)}
+    # Costos solo a FinOps; el resumen semanal, que cruza dominios, solo al general.
+    avisos.publicar(DISCORD, MENSAJE, dominio="costos", tipo="presupuesto", severidad="alta", clave="c1")
+    avisos.publicar(DISCORD, MENSAJE, dominio="inicio", tipo="resumen_semanal", severidad="info", clave="s1")
+    assert [e["url"] for e in canal][3:] == [DISCORD, "https://hooks.slack.com/finops", DISCORD]
+    # Lo que el general no envía (silenciado), tampoco sale por las áreas.
+    ajustes.guardar("avisos", {"modo": "activo"})
+    ajustes.silenciar("ana@x", 1, "mantenimiento", alerta="incidente")
+    assert avisos.publicar(DISCORD, MENSAJE, dominio="operacion", tipo="incidente", severidad="alta", clave="i2") == "silenciado"
+    assert len(canal) == 6

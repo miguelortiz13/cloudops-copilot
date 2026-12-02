@@ -185,6 +185,18 @@ variable "notify_webhook_url" {
   sensitive   = true
 }
 
+variable "notify_area_webhooks" {
+  description = "Canal propio por área (fase 8.5): { finops = \"https://hooks.slack.com/...\", soporte = \"https://discord.com/api/webhooks/...\" }. Cada área recibe, además del canal general, los avisos de los dominios que ve. Áreas: soporte, seguridad, cumplimiento, finops, plataforma, direccion."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+
+  validation {
+    condition     = alltrue([for a, u in var.notify_area_webhooks : contains(["soporte", "seguridad", "cumplimiento", "finops", "plataforma", "direccion"], a) && startswith(u, "https://")])
+    error_message = "Cada clave debe ser un área (soporte, seguridad, cumplimiento, finops, plataforma, direccion) y cada URL, https."
+  }
+}
+
 variable "gemini_api_key" {
   description = "API key de Google Gemini. Vacia = motor de reglas local."
   type        = string

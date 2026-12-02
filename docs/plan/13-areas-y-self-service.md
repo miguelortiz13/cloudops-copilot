@@ -81,4 +81,4 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | 8.3 Más caminos (servicio, cola, ambiente) y guardrails como check del PR | Pendiente |
 | 8.4 Acceso temporal: un área o equipo por horas, con aprobación de otro administrador y vencimiento solo ([detalle](../security.md#acceso-por-área-y-por-equipo)) | Hecho |
 | 8.4 Solicitudes de cuota mayor y revisión trimestral de accesos | Pendiente |
-| 8.5 Avisos por área | Pendiente |
+| 8.5 Avisos por área: un canal por área con lo de sus dominios, además del general ([detalle](../modules/notifications-reports.md#motor-de-avisos)) | Hecho; falta cargar los webhooks de cada área |
