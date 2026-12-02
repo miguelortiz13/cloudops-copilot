@@ -71,3 +71,17 @@ resource "azuread_app_role_assignment" "profile_spa" {
   resource_object_id  = azuread_service_principal.spa.object_id
   depends_on          = [module.api]
 }
+
+# Revisión trimestral de accesos (fase 8.4): la identidad del API lee los miembros de los grupos.
+# GroupMember.Read.All alcanza los grupos del tenant (solo lectura de membresía y datos básicos).
+data "azuread_service_principal" "graph" {
+  count     = var.access_review_enabled ? 1 : 0
+  client_id = "00000003-0000-0000-c000-000000000000" # Microsoft Graph
+}
+
+resource "azuread_app_role_assignment" "api_graph_group_members" {
+  count               = var.access_review_enabled ? 1 : 0
+  app_role_id         = data.azuread_service_principal.graph[0].app_role_ids["GroupMember.Read.All"]
+  principal_object_id = module.api_identity.principal_id
+  resource_object_id  = data.azuread_service_principal.graph[0].object_id
+}

@@ -405,3 +405,20 @@ class AccessGrant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class AccessReview(Base):
+    """Revisión trimestral de accesos (fase 8.4, plan 13): la decisión sobre una persona en un perfil, por trimestre."""
+
+    __tablename__ = "access_reviews"
+    __table_args__ = (UniqueConstraint("quarter", "profile", "member_oid", name="uq_access_review"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    quarter: Mapped[str] = mapped_column(String(7))  # 2026-T4
+    profile: Mapped[str] = mapped_column(Unicode(80))
+    member_oid: Mapped[str] = mapped_column(String(64))
+    member_name: Mapped[str] = mapped_column(Unicode(320))
+    decision: Mapped[str] = mapped_column(String(20))  # confirmado o quitar
+    note: Mapped[Optional[str]] = mapped_column(Unicode(300))
+    decided_by: Mapped[str] = mapped_column(Unicode(320))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

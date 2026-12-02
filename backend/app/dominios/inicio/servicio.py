@@ -39,27 +39,30 @@ def _yo(valor: Optional[str], actor: str) -> bool:
 
 
 DOMINIO = {"incidente": "operacion", "marcar": "operacion", "ruido": "operacion", "accion": "operacion", "silencio": "operacion",
-           "hallazgo": "riesgo", "costo": "costos", "excepcion": "riesgo", "acceso": "plataforma"}
+           "hallazgo": "riesgo", "costo": "costos", "excepcion": "riesgo", "acceso": "plataforma", "revision": "plataforma"}
 
 
 def pendientes_de(usuario) -> List[Dict[str, Any]]:
     """Los pendientes de los dominios que ve su perfil; de un equipo, solo incidentes y hallazgos dentro de su alcance."""
+    from app.dominios.plataforma import revision
+    from app.dominios.plataforma.accesos import por_aprobar
+
     a = usuario.acceso
     items = pendientes(usuario.actor)
-    if a.completo:
-        if usuario.puede("administrador") and not usuario.viendo_como:
-            from app.dominios.plataforma.accesos import por_aprobar
-
-            items = sorted(items + por_aprobar(usuario.actor), key=lambda x: (-x["urgency"], x["when"] or ""))
-        return items
-    incidentes, uids = set(), set()
-    if a.alcance is not None:
-        with db.session_scope() as s:
-            incidentes = {i.id for i in s.scalars(select(Incident).where(Incident.status.in_(ABIERTOS))) if a.alcance.incidente(i)}
-        uids = service.uids_visibles(a.alcance)
-    return [i for i in items if a.ve(DOMINIO[i["type"]])
-            or (i["type"] == "incidente" and int(i["link"].rsplit("/", 1)[-1]) in incidentes)
-            or (i["type"] == "hallazgo" and (i.get("uid") or "").split("/securityrules/")[0] in uids)]
+    # Los de acceso son de quien los decide, vea o no Plataforma.
+    propios = revision.pendientes(usuario)
+    if a.completo and usuario.puede("administrador") and not usuario.viendo_como:
+        propios += por_aprobar(usuario.actor)
+    if not a.completo:
+        incidentes, uids = set(), set()
+        if a.alcance is not None:
+            with db.session_scope() as s:
+                incidentes = {i.id for i in s.scalars(select(Incident).where(Incident.status.in_(ABIERTOS))) if a.alcance.incidente(i)}
+            uids = service.uids_visibles(a.alcance)
+        items = [i for i in items if a.ve(DOMINIO[i["type"]])
+                 or (i["type"] == "incidente" and int(i["link"].rsplit("/", 1)[-1]) in incidentes)
+                 or (i["type"] == "hallazgo" and (i.get("uid") or "").split("/securityrules/")[0] in uids)]
+    return sorted(items + propios, key=lambda x: (-x["urgency"], x["when"] or "")) if propios else items
 
 
 def pendientes(actor: str, ahora: Optional[datetime] = None) -> List[Dict[str, Any]]:

@@ -56,6 +56,7 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/accounts': () => fx.cloudAccounts,
     'GET /api/activos/golden-paths': () => ({ configured: false, paths: [], projects: [], sizes_gb: [], items: [] }),
     'GET /api/accesos': () => ({ configured: true, enabled: true, approver: false, profiles: [], hours: [1, 4, 8, 24, 72], items: [] }),
+    'GET /api/accesos/revision': () => ({ configured: true, quarter: '2026-T4', graph_error: null, profiles: [] }),
     'POST /api/inventory/summary': () => fx.inventorySummary,
     'POST /api/inventory/tag-compliance': () => fx.tagCompliance,
     'POST /api/inventory/history': () => fx.inventoryHistory,
