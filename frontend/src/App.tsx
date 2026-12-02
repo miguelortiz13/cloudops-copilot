@@ -81,7 +81,7 @@ function Shell() {
             {seccion === 'inicio/resumen' && <AzureGuard><OverviewPage /></AzureGuard>}
             {seccion === 'activos/servicios' && <ServicesPage slug={sub} onServicio={(s) => navigate(s ? `activos/servicios/${s}` : 'activos/servicios')} onRecurso={(u) => navigate(`activos/recursos/${encodeURIComponent(u)}`)} onIncidente={(i) => navigate(`operacion/incidentes/${i}`)} />}
             {seccion === 'activos/recursos' && <ResourcesPage uid={sub} onRecurso={(u) => navigate(u ? `activos/recursos/${encodeURIComponent(u)}` : 'activos/recursos')} onGo={navigate} />}
-            {seccion === 'activos/pedir' && <GoldenPathsPage />}
+            {seccion === 'activos/pedir' && <GoldenPathsPage id={sub} onSolicitud={(n) => navigate(n ? `activos/pedir/${n}` : 'activos/pedir')} />}
             {seccion === 'activos/inventario' && <AzureGuard><InventoryPage /></AzureGuard>}
             {seccion === 'activos/iac' && <AzureGuard><IacPage /></AzureGuard>}
             {seccion === 'activos/drift' && <DriftPage onRecurso={(u) => navigate(`activos/recursos/${encodeURIComponent(u)}`)} />}

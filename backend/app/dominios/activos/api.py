@@ -9,7 +9,7 @@ from app import llm
 from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.db import engine as db
-from app.dominios.activos import catalogo, golden_paths, servicio
+from app.dominios.activos import catalogo, golden_paths, servicio, solicitudes
 from app.services import github_app
 from app.llm.limits import exigir_cupo
 
@@ -146,11 +146,13 @@ def borrar_servicio(slug: str, usuario: Usuario = requiere("operador")):
 
 
 class Pedido(BaseModel):
-    path: str = Field(max_length=40)
+    kind: str = Field(default="complemento", pattern="^(complemento|especial)$")
+    path: Optional[str] = Field(default=None, max_length=40)
     project: str = Field(max_length=120)
-    name: str = Field(max_length=20)
+    name: str = Field(max_length=30)
     size_gb: Optional[int] = None
     reason: str = Field(min_length=5, max_length=500)
+    cost_usd: Optional[float] = None
 
 
 def _exigir_proyecto(usuario: Usuario, proyecto: str) -> None:
@@ -176,17 +178,70 @@ def vista_golden_path(path: str, project: str, name: str, size_gb: Optional[int]
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@router.post("/api/activos/golden-paths", status_code=201)
-def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
-    """Abre el PR en el repositorio del proyecto. Un fallo de GitHub queda en la solicitud."""
-    _con_base()
-    _exigir_proyecto(usuario, body.project)
-    if not github_app.configurado():
-        raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
+class Comentario(BaseModel):
+    comment: Optional[str] = Field(default=None, max_length=2000)
+
+
+class Reenvio(Comentario):
+    name: Optional[str] = Field(default=None, max_length=30)
+    size_gb: Optional[int] = None
+    reason: Optional[str] = Field(default=None, min_length=5, max_length=500)
+    cost_usd: Optional[float] = None
+
+
+def _flujo(accion):
+    """Traduce los errores del flujo a respuestas HTTP."""
     try:
-        r = golden_paths.pedir(usuario, body.path, body.project, body.name, body.size_gb, body.reason.strip())
+        return accion()
+    except solicitudes.NoExiste:
+        raise HTTPException(status_code=404, detail="No existe esa solicitud.")
+    except solicitudes.NoPermitido as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
     except golden_paths.PedidoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    auditar(usuario, "golden_path.pedir", objetivo=r["pr_url"] or f"{body.project}/{body.name}",
-            detalle={"solicitud": r["id"], "path": body.path, "motivo": body.reason}, resultado="error" if r["error"] else "ok")
-    return r
+
+
+@router.post("/api/activos/golden-paths", status_code=201)
+def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
+    """
+    Registra la solicitud (fase 9.1): un complemento del catálogo (`path`) o una especial (`kind: especial`, con su costo).
+    Queda en revisión del administrador, salvo lo que la política aprueba sola; al aprobarse un complemento se abre el PR.
+    """
+    _con_base()
+    _exigir_proyecto(usuario, body.project)
+    if body.kind == "complemento" and not github_app.configurado():
+        raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
+    return _flujo(lambda: solicitudes.crear(usuario, body.kind, body.project, body.name, body.reason.strip(), body.path, body.size_gb,
+                                            body.cost_usd))
+
+
+@router.get("/api/activos/golden-paths/{id_}")
+def ver_solicitud(id_: int, usuario: Usuario = requiere("lector")):
+    _con_base()
+    return _flujo(lambda: solicitudes.detalle(id_, usuario))
+
+
+@router.post("/api/activos/golden-paths/{id_}/comentar")
+def comentar_solicitud(id_: int, body: Comentario, usuario: Usuario = requiere("lector")):
+    if not (body.comment or "").strip():
+        raise HTTPException(status_code=400, detail="El comentario está vacío.")
+    return _flujo(lambda: solicitudes.comentar(id_, usuario, body.comment.strip()) and solicitudes.detalle(id_, usuario))
+
+
+@router.post("/api/activos/golden-paths/{id_}/reenviar")
+def reenviar_solicitud(id_: int, body: Reenvio, usuario: Usuario = requiere("lector")):
+    return _flujo(lambda: solicitudes.reenviar(id_, usuario, body.comment, body.name, body.size_gb, body.reason, body.cost_usd)
+                  and solicitudes.detalle(id_, usuario))
+
+
+@router.post("/api/activos/golden-paths/{id_}/cancelar")
+def cancelar_solicitud(id_: int, body: Comentario, usuario: Usuario = requiere("lector")):
+    return _flujo(lambda: solicitudes.cancelar(id_, usuario, body.comment) and solicitudes.detalle(id_, usuario))
+
+
+@router.post("/api/activos/golden-paths/{id_}/{accion}")
+def decidir_solicitud(id_: int, accion: str, body: Comentario, usuario: Usuario = requiere("administrador")):
+    """aprobar, rechazar, cambios (pedir cambios) o reintentar abrir el PR."""
+    if accion not in ("aprobar", "rechazar", "cambios", "reintentar"):
+        raise HTTPException(status_code=404, detail="No existe esa acción.")
+    return _flujo(lambda: solicitudes.decidir(id_, usuario, accion, body.comment) and solicitudes.detalle(id_, usuario))

@@ -73,6 +73,13 @@ borrador → enviada → en revisión ──→ aprobada → PR abierto → chec
 | 9.5 | **Verificación y vida del stack**: inventario por tags, catálogo de servicios, costo real vs estimado, baja | Un stack aplicado pasa a *activo* solo; una baja lo retira con su PR |
 | 9.6 | **Especiales y excepciones**, `worker` y `web-completa` | Una solicitud especial aprobada como excepción vence y aparece en el check |
 
+## Avance
+
+| Entrega | Estado |
+|---|---|
+| 9.1 Flujo de solicitudes: complementos y especiales, revisión del administrador con comentarios, cambios pedidos y reenvío, aprobación por política (admin y dev S), línea de tiempo, avisos y *Mis pendientes* | Hecho |
+| 9.2 a 9.6 | Pendiente |
+
 ## Fuera de alcance
 
 Que la plataforma aplique infraestructura sin un PR revisado; HCL escrito por quien pide dentro de la solicitud; stacks de AWS (la estructura lo admite, se suman después).

@@ -11,6 +11,16 @@
 
 El **servicio** solo se ofrece en proyectos con `container_app_environment` (referencia HCL a su entorno, p. ej. `module.cae.id`). **Cola** y **ambiente efímero** no están: `terraform-modules-iac` no tiene módulo de colas (Service Bus o colas de Storage) y el ambiente por rama necesita su propio ciclo de vida; se proponen en ese repositorio.
 
+## Flujo de aprobación (fase 9.1)
+
+Cada pedido es una **solicitud** que revisa el administrador antes de que salga nada ([`solicitudes.py`](../../backend/app/dominios/activos/solicitudes.py), [plan 14](../plan/14-solicitudes-de-infraestructura.md)):
+
+- **Del catálogo** (complemento) o **fuera del catálogo** (especial: texto libre con su costo mensual; al aprobarse queda registrada como excepción, sin PR).
+- Estados: *en revisión* → *aprobada* (→ PR abierto → fusionado o cerrado), *cambios pedidos* (quien pidió corrige y la **reenvía**), *rechazada*, *cancelada*; *falló el PR* se **reintenta**.
+- **Decide solo un administrador**, nunca sobre lo suyo; rechazar y pedir cambios exigen comentario. Se aprueba **por política** lo que pide un administrador y los complementos del entorno `dev` dentro del tope de costo (tier S).
+- **Línea de tiempo** por solicitud: cada transición y cada comentario con quién y cuándo; todo va también a la auditoría (`solicitud.*`).
+- **Avisos**: en el canal (dominio plataforma, que llega también al canal del área de plataforma) al pedir, reenviar, comentar, pedir cambios, rechazar y abrir el PR; en *Mis pendientes*, lo que espera tu revisión (más urgente después de 2 días) o falló, y al equipo lo que le pidieron corregir.
+
 ## Cómo funciona
 
 1. El código sale de plantillas ([`golden_paths.py`](../../backend/app/dominios/activos/golden_paths.py)) con los módulos de `terraform-modules-iac` en una versión fija. Quien pide solo escribe un nombre corto validado; la IA no interviene.
