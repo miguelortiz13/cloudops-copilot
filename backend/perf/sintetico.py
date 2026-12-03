@@ -132,14 +132,18 @@ def poblar(recursos: int, suscripciones: int, productos_n: int = 12, clusters: i
 
 
 def _entorno(base: str, datos: str) -> None:
-    """Base y DATA_DIR de esta escala, también si la configuración ya se había cargado (varias escalas en un proceso)."""
-    os.environ.update({"CLOUDOPS_SKIP_DOTENV": "1", "DATABASE_URL": f"sqlite:///{base}", "DATA_DIR": datos, "AUTH_ENABLED": "false"})
+    """
+    Base y DATA_DIR de esta escala, también si la configuración ya se había cargado (varias escalas en un proceso).
+    `base`: una URL de SQLAlchemy (p. ej. SQL Server en Docker) o la ruta de un archivo SQLite.
+    """
+    url = base if "://" in base else f"sqlite:///{base}"
+    os.environ.update({"CLOUDOPS_SKIP_DOTENV": "1", "DATABASE_URL": url, "DATA_DIR": datos, "AUTH_ENABLED": "false"})
     import sys
     from pathlib import Path
 
     if "app.core.config" in sys.modules:
         config = sys.modules["app.core.config"]
-        config.DATABASE_URL, config.DATA_DIR = f"sqlite:///{base}", Path(datos)
+        config.DATABASE_URL, config.DATA_DIR = url, Path(datos)
 
 
 if __name__ == "__main__":

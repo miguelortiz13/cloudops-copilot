@@ -5,9 +5,12 @@ alcance por equipo. Escribe un informe en Markdown.
 
     python -m perf.medir --escalas 5000,15000 --salida ../docs/perf/a0-linea-base.md
 
-Limitaciones: SQLite en lugar de Azure SQL y disco local en lugar de Azure Files (DATA_DIR); sin autenticación (el
-token de Entra ID se valida igual en producción). Los números sirven para comparar escalas y cambios, no como valor
-absoluto de producción.
+Con `--sqlserver` cada escala usa una base nueva en un SQL Server (p. ej. el contenedor de Docker del README de
+perf), el mismo motor que Azure SQL; sin él, SQLite, que con varios hilos se degrada por sí solo y exagera la
+concurrencia. La contraseña va en la variable A0_SQL_PASSWORD, nunca en la línea de comandos.
+
+Limitaciones: disco local en lugar de Azure Files (DATA_DIR) y sin autenticación (el token de Entra ID se valida igual
+en producción). Los números sirven para comparar escalas y cambios, no como valor absoluto de producción.
 """
 
 import argparse
@@ -58,19 +61,38 @@ def _alcance_en_proceso() -> Dict[str, float]:
     return salida
 
 
-def una_escala(recursos: int, suscripciones: int, concurrencia: int, repeticiones: int) -> Dict:
+def _sqlserver(servidor: str, nombre: str, crear: bool) -> str:
+    """Crea (o borra) una base vacía en el servidor y devuelve su URL."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+
+    url = make_url(servidor).set(password=os.environ["A0_SQL_PASSWORD"],
+                                 query={"Encrypt": "yes", "TrustServerCertificate": "yes"})
+    maestro = create_engine(url.set(database="master"), isolation_level="AUTOCOMMIT")
+    with maestro.connect() as c:
+        c.execute(text(f"IF DB_ID('{nombre}') IS NOT NULL BEGIN ALTER DATABASE [{nombre}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; "
+                       f"DROP DATABASE [{nombre}] END"))
+        if crear:
+            c.execute(text(f"CREATE DATABASE [{nombre}]"))
+    maestro.dispose()
+    return url.set(database=nombre).render_as_string(hide_password=False)
+
+
+def una_escala(recursos: int, suscripciones: int, concurrencia: int, repeticiones: int, servidor: str = "") -> Dict:
     from perf import carga, sintetico
 
     trabajo = Path(tempfile.mkdtemp(prefix=f"a0-{recursos}-"))
     base, datos = trabajo / "base.db", trabajo / "datos"
     datos.mkdir()
-    sintetico._entorno(str(base), str(datos))
+    url = _sqlserver(servidor, f"a0_{recursos}", True) if servidor else str(base)
+    sintetico._entorno(url, str(datos))
     resultado: Dict = {"recursos": recursos, "suscripciones": suscripciones}
     resultado["recoleccion"] = sintetico.poblar(recursos, suscripciones)
     cache = datos / "readmodel"
     resultado["cache_kb"] = {p.name[:8]: round(p.stat().st_size / 1024) for p in sorted(cache.glob("*.json"), key=lambda p: -p.stat().st_size)[:3]}
     resultado["alcance_ms"] = _alcance_en_proceso()
-    resultado["base_mb"] = round(base.stat().st_size / 1024 / 1024, 1)
+    resultado["base_mb"] = round(base.stat().st_size / 1024 / 1024, 1) if not servidor else None
+    resultado["motor"] = "SQL Server" if servidor else "SQLite"
 
     puerto = _puerto()
     url = f"http://127.0.0.1:{puerto}"
@@ -97,6 +119,11 @@ def una_escala(recursos: int, suscripciones: int, concurrencia: int, repeticione
             proc.kill()
             proc.wait()
         shutil.rmtree(trabajo, ignore_errors=True)
+        from app.db import engine as db
+
+        db.reset_engine()
+        if servidor:
+            _sqlserver(servidor, f"a0_{recursos}", False)
     return resultado
 
 
@@ -104,15 +131,16 @@ def informe(resultados: List[Dict], concurrencia: int, repeticiones: int) -> str
     esc = [r["recursos"] for r in resultados]
     l = ["# A0 · Línea base de escala", "",
          f"Generado por `python -m perf.medir` el {time.strftime('%Y-%m-%d')}. Escalas: {', '.join(map(str, esc))} recursos. "
-         f"Carga: {concurrencia} usuarios concurrentes, {repeticiones} peticiones por endpoint. Un proceso uvicorn, como en producción.",
-         "", "> SQLite y disco local: comparan escalas y cambios; en Azure SQL y Azure Files los tiempos absolutos serán mayores.", "",
+         f"Carga: {concurrencia} usuarios concurrentes, {repeticiones} peticiones por endpoint. Un proceso uvicorn, como en producción. "
+         f"Motor: {resultados[0].get('motor', 'SQLite')}.",
+         "", "> Disco local en lugar de Azure Files y base local: comparan escalas y cambios; en Azure los tiempos absolutos serán mayores.", "",
          "## Recolección (procesamiento propio, sin la latencia de Azure)", "",
          "| Paso | " + " | ".join(f"{e} recursos" for e in esc) + " |", "|---|" + "---|" * len(esc)]
     for paso in ("inventory", "classification", "costs", "findings", "readmodel"):
         l.append(f"| {paso} | " + " | ".join(f"{r['recoleccion'][paso]} s" for r in resultados) + " |")
     for k, t in (("filas_costo", "Filas de costo (30 días)"), ("hallazgos", "Hallazgos")):
         l.append(f"| {t} | " + " | ".join(f"{r['recoleccion'][k]:,}" for r in resultados) + " |")
-    l.append("| Base de datos | " + " | ".join(f"{r['base_mb']} MB" for r in resultados) + " |")
+    l.append("| Base de datos | " + " | ".join(f"{r['base_mb']} MB" if r.get("base_mb") else r.get("motor", "") for r in resultados) + " |")
     l.append("| Vista más grande en caché (JSON) | " + " | ".join(f"{max(r['cache_kb'].values())} KB" for r in resultados) + " |")
     l += ["", "## Memoria del API", "", "| Momento | " + " | ".join(f"{e}" for e in esc) + " |", "|---|" + "---|" * len(esc)]
     for k, t in (("rss_arranque_mb", "Al arrancar"), ("rss_frio_mb", "Tras la primera visita"), ("rss_carga_mb", "Tras la carga")):
@@ -146,10 +174,11 @@ if __name__ == "__main__":
     a.add_argument("--repeticiones", type=int, default=100)
     a.add_argument("--salida", default="")
     a.add_argument("--json", default="")
+    a.add_argument("--sqlserver", default="", help="mssql+mssqlpython://sa@127.0.0.1:14330 (contraseña en A0_SQL_PASSWORD)")
     args = a.parse_args()
     resultados = []
     for e in args.escalas.split(","):
-        resultados.append(una_escala(int(e), args.suscripciones, args.concurrencia, args.repeticiones))
+        resultados.append(una_escala(int(e), args.suscripciones, args.concurrencia, args.repeticiones, args.sqlserver))
         if args.json:  # después de cada escala: una falla en la siguiente no pierde lo medido
             Path(args.json).write_text(json.dumps(resultados, indent=1, default=str))
     texto = informe(resultados, args.concurrencia, args.repeticiones)
