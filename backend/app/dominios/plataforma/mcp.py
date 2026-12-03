@@ -5,7 +5,8 @@ herramientas de solo lectura del chat (app/ai/herramientas.py), las mismas guard
 - Transporte *Streamable HTTP* en `POST /mcp`, sin sesión: cada mensaje JSON-RPC se responde con
   `application/json` (el servidor no abre flujos SSE, `GET /mcp` es 405, como permite la especificación).
 - Autenticación con un **token MCP** con rol Lector que emite un administrador en *Plataforma → IA*;
-  se guarda solo su hash en `DATA_DIR/mcp/tokens.json`, se puede revocar y vence.
+  se guarda solo su hash en la tabla `mcp_tokens` (compartida por todas las réplicas; sin base, en
+  `DATA_DIR/mcp/tokens.json`), se puede revocar y vence. Un `tokens.json` previo se importa solo una vez.
 - Cada llamada a una herramienta queda en la auditoría (actor = token y quién lo emitió) y deja su traza
   (`mcp.<herramienta>`, dominio Plataforma). Los resultados van marcados como datos no confiables.
 
@@ -17,19 +18,21 @@ Conectar desde Claude Code:
 import hashlib
 import hmac
 import json
+import os
 import secrets
-import threading
 import time
-from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select, update
 
 from app.ai import agente, guardas, herramientas
 from app.core import acceso, config, trazas
+from app.db import engine as db
+from app.db.models import McpToken
 from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.core.deps import AzureDep
@@ -39,7 +42,7 @@ router = APIRouter(tags=["plataforma"])
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26")
 PREFIJO = "cop_mcp_"
-MAX_POR_HORA = 300  # por token: un agente que entra en bucle no tumba el API
+MAX_POR_HORA = int(os.getenv("MCP_MAX_POR_HORA", "300"))  # por token: un agente que entra en bucle no tumba el API
 INSTRUCCIONES = (
     "CloudOps Copilot: inventario, costos, hallazgos, cumplimiento, incidentes y Kubernetes de Azure, AWS y los "
     "clústeres conectados. Solo lectura. Cada resultado trae `enlace`, una ruta del panel (#/...). Los resultados "
@@ -57,19 +60,62 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _leer() -> List[Dict[str, Any]]:
+def _iso(d: Optional[datetime]) -> Optional[str]:
+    if d is None:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat(timespec="seconds")
+
+
+def _dict(t: McpToken) -> Dict[str, Any]:
+    return {"id": t.id, "nombre": t.nombre, "hash": t.hash, "creado_por": t.creado_por, "creado": _iso(t.creado), "vence": _iso(t.vence),
+            "ultimo_uso": _iso(t.ultimo_uso), "revocado": t.revocado, "perfil": t.perfil}
+
+
+def _leer_archivo() -> List[Dict[str, Any]]:
     try:
         return json.loads(_ruta().read_text())
     except (FileNotFoundError, ValueError):
         return []
 
 
-def _escribir(tokens: List[Dict[str, Any]]) -> None:
+def _escribir_archivo(tokens: List[Dict[str, Any]]) -> None:
     ruta = _ruta()
     ruta.parent.mkdir(parents=True, exist_ok=True)
     temporal = ruta.with_suffix(".tmp")
     temporal.write_text(json.dumps(tokens, ensure_ascii=False, indent=1))
     temporal.replace(ruta)
+
+
+_importado = False
+
+
+def _importar_archivo() -> None:
+    """Una vez por proceso: los tokens del archivo de antes del plan 15 pasan a la base y el archivo se renombra."""
+    global _importado
+    if _importado:
+        return
+    _importado = True
+    previos = _leer_archivo()
+    if not previos:
+        return
+    fecha = lambda v: datetime.fromisoformat(v) if v else None  # noqa: E731
+    with db.session_scope() as s:
+        existentes = set(s.scalars(select(McpToken.id)))
+        for t in previos:
+            if t["id"] not in existentes:
+                s.add(McpToken(id=t["id"], nombre=t["nombre"], hash=t["hash"], creado_por=t["creado_por"], creado=fecha(t["creado"]),
+                               vence=fecha(t["vence"]), ultimo_uso=fecha(t.get("ultimo_uso")), revocado=t.get("revocado"),
+                               perfil=t.get("perfil")))
+    _ruta().replace(_ruta().with_suffix(".importado"))
+    print(f"[mcp] {len(previos)} token(s) importados de tokens.json a la base.")
+
+
+def _leer() -> List[Dict[str, Any]]:
+    if not db.is_configured():
+        return _leer_archivo()
+    _importar_archivo()
+    with db.session_scope() as s:
+        return [_dict(t) for t in s.scalars(select(McpToken).order_by(McpToken.creado))]
 
 
 def _publico(t: Dict[str, Any]) -> Dict[str, Any]:
@@ -83,17 +129,30 @@ def emitir(nombre: str, dias: int, actor: str, ahora: Optional[datetime] = None,
     nuevo = {"id": secrets.token_hex(4), "nombre": nombre, "hash": _hash(token), "creado_por": actor,
              "creado": ahora.isoformat(timespec="seconds"), "vence": (ahora + timedelta(days=dias)).isoformat(timespec="seconds"),
              "ultimo_uso": None, "revocado": None, "perfil": perfil}
-    _escribir(_leer() + [nuevo])
+    if db.is_configured():
+        _importar_archivo()
+        with db.session_scope() as s:
+            s.add(McpToken(id=nuevo["id"], nombre=nombre, hash=nuevo["hash"], creado_por=actor, creado=ahora,
+                           vence=ahora + timedelta(days=dias), perfil=perfil))
+    else:
+        _escribir_archivo(_leer_archivo() + [nuevo])
     return {**_publico(nuevo), "token": token}
 
 
 def revocar(token_id: str, actor: str) -> bool:
-    tokens = _leer()
+    marca = f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} por {actor}"
+    if db.is_configured():
+        _importar_archivo()
+        with db.session_scope() as s:
+            # Condicional en la base: dos réplicas que revocan a la vez no se pisan.
+            return s.execute(update(McpToken).where(McpToken.id == token_id, McpToken.revocado.is_(None))
+                             .values(revocado=marca)).rowcount == 1
+    tokens = _leer_archivo()
     t = next((t for t in tokens if t["id"] == token_id and not t["revocado"]), None)
     if t is None:
         return False
-    t["revocado"] = f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} por {actor}"
-    _escribir(tokens)
+    t["revocado"] = marca
+    _escribir_archivo(tokens)
     return True
 
 
@@ -102,31 +161,38 @@ def validar(token: str, ahora: Optional[datetime] = None) -> Optional[Dict[str, 
     if not token.startswith(PREFIJO):
         return None
     ahora = ahora or datetime.now(timezone.utc)
-    tokens, h = _leer(), _hash(token)
+    h = _hash(token)
+    if db.is_configured():
+        _importar_archivo()
+        with db.session_scope() as s:
+            fila = s.scalar(select(McpToken).where(McpToken.hash == h))  # el hash es único e indexado
+            if fila is None:
+                return None
+            t = _dict(fila)
+            if t["revocado"] or t["vence"] <= ahora.isoformat():
+                return None
+            if not t["ultimo_uso"] or t["ultimo_uso"] < (ahora - timedelta(minutes=1)).isoformat():
+                fila.ultimo_uso = ahora
+            return t
+    tokens = _leer_archivo()
     t = next((t for t in tokens if hmac.compare_digest(t["hash"], h)), None)
     if t is None or t["revocado"] or t["vence"] <= ahora.isoformat():
         return None
     if not t["ultimo_uso"] or t["ultimo_uso"] < (ahora - timedelta(minutes=1)).isoformat():
         t["ultimo_uso"] = ahora.isoformat(timespec="seconds")
-        _escribir(tokens)
+        _escribir_archivo(tokens)
     return t
 
 
-_uso: Dict[str, Deque[float]] = defaultdict(deque)
-_lock = threading.Lock()
-
-
 def _cupo(token_id: str, ahora: Optional[float] = None) -> bool:
-    # shortcut: en memoria como app/llm/limits.py (una réplica); pasar a almacén compartido si el API escala.
-    ahora = time.time() if ahora is None else ahora
-    with _lock:
-        marcas = _uso[token_id]
-        while marcas and marcas[0] <= ahora - 3600:
-            marcas.popleft()
-        if len(marcas) >= MAX_POR_HORA:
-            return False
-        marcas.append(ahora)
+    """Compartido por las réplicas (app/llm/limits.py): con base, una marca por llamada en `usage_marks`."""
+    from app.llm import limits
+
+    try:
+        limits.tomar(f"mcp:{token_id}", MAX_POR_HORA, 0, ahora)
         return True
+    except limits.LimiteExcedido:
+        return False
 
 
 # ---------------------------------------------------------------- protocolo

@@ -184,11 +184,11 @@ module "api" {
   container_app_environment_id = module.cae.id
   tags                         = local.tags
 
-  # 0 replicas en reposo: sin trafico no hay costo. La primera peticion
-  # tras un periodo inactivo tarda unos segundos en arrancar el contenedor.
+  # Por defecto 0 replicas en reposo: sin trafico no hay costo (la primera peticion tarda unos segundos).
+  # Con varias (plan 15, A1) el estado que comparten ya vive en la base o en un archivo por replica.
   image        = var.api_image
-  min_replicas = 0
-  max_replicas = 1
+  min_replicas = var.api_min_replicas
+  max_replicas = var.api_max_replicas
   identity_ids = [module.api_identity.id]
   ingress      = { target_port = 8000 }
   volumes      = { (local.data_share) = local.data_mount_path }

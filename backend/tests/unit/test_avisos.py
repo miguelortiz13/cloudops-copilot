@@ -3,6 +3,7 @@ Motor de avisos (fase 2 del plan 10): silencios, duplicados, modo registro y act
 registro de envíos y su ruta del API.
 """
 
+import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -131,3 +132,16 @@ def test_cada_area_con_canal_recibe_los_avisos_de_los_dominios_que_ve(canal, mon
     ajustes.silenciar("ana@x", 1, "mantenimiento", alerta="incidente")
     assert avisos.publicar(DISCORD, MENSAJE, dominio="operacion", tipo="incidente", severidad="alta", clave="i2") == "silenciado"
     assert len(canal) == 6
+
+
+def test_cada_replica_escribe_su_archivo_y_la_lectura_los_junta(canal, monkeypatch, tmp_path):
+    """Plan 15, A1: dos réplicas no agregan al mismo archivo del File Share; lo de antes (sin escritor) se sigue leyendo."""
+    carpeta = tmp_path / "avisos"
+    carpeta.mkdir()
+    previo = {"at": AHORA.isoformat(timespec="seconds"), "dominio": "activos", "tipo": "x", "clave": "antes", "enviado": True}
+    (carpeta / f"{AHORA:%Y-%m}.jsonl").write_text(json.dumps(previo) + "\n")
+    for replica in ("api-1", "api-2"):
+        monkeypatch.setenv("CLOUDOPS_ESCRITOR", replica)
+        publicar(clave=f"de-{replica}")
+    assert sorted(p.name for p in carpeta.iterdir()) == [f"{AHORA:%Y-%m}.api-1.jsonl", f"{AHORA:%Y-%m}.api-2.jsonl", f"{AHORA:%Y-%m}.jsonl"]
+    assert {e["clave"] for e in avisos.registro()} == {"antes", "de-api-1", "de-api-2"}

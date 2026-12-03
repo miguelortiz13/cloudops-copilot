@@ -443,3 +443,30 @@ class AccessReview(Base):
     note: Mapped[Optional[str]] = mapped_column(Unicode(300))
     decided_by: Mapped[str] = mapped_column(Unicode(320))
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class McpToken(Base):
+    """Token MCP (plan 11, IA-3; en la base desde el plan 15, A1): solo el hash, compartido por todas las réplicas."""
+
+    __tablename__ = "mcp_tokens"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    nombre: Mapped[str] = mapped_column(Unicode(80))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+    creado_por: Mapped[str] = mapped_column(Unicode(320))
+    creado: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    vence: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ultimo_uso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revocado: Mapped[Optional[str]] = mapped_column(Unicode(400))
+    perfil: Mapped[Optional[str]] = mapped_column(Unicode(60))
+
+
+class UsageMark(Base):
+    """Un uso que cuenta contra un cupo (modelo de IA por persona, llamadas MCP por token): plan 15, A1."""
+
+    __tablename__ = "usage_marks"
+    __table_args__ = (Index("ix_usage_marks_key_at", "key", "at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(Unicode(320))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

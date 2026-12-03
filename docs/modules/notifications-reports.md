@@ -26,7 +26,7 @@ Todo lo que la plataforma publica en el canal pasa por un solo motor ([`core/avi
 1. aplica los [silencios](incidents.md#silencios) cuando el aviso dice a qué clúster, namespace, alerta u objeto se refiere;
 2. descarta un duplicado (la misma clave enviada hace menos de `deduplicar_min`, 10 por defecto);
 3. arma el mensaje del canal (el PDF adjunto solo en Discord) y lo envía;
-4. deja cada aviso en el registro (`DATA_DIR/avisos/AAAA-MM.jsonl`, sin abrir la base), visible en *Operación → Avisos* con su resultado: enviado, silenciado, duplicado o fallido.
+4. deja cada aviso en el registro (`DATA_DIR/avisos/AAAA-MM.<escritor>.jsonl`: un archivo por réplica o job, sin abrir la base), visible en *Operación → Avisos* con su resultado: enviado, silenciado, duplicado o fallido.
 
 **Qué llega al canal.** En *Plataforma → Ajustes → Avisos*, cada dominio tiene su **severidad mínima** (por defecto `info`, todo): lo de menor severidad no se envía y queda en el registro como *filtrado*. Un **silencio** con solo el campo *alerta* calla un tipo de aviso entero, en todos los clústeres: `resumen_semanal`, `atencion_diaria`, `reporte_mensual`, `kubernetes`, `incidente`. Canales por severidad quedan para después; por área, ver abajo.
 

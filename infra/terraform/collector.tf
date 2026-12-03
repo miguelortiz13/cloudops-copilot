@@ -19,6 +19,8 @@ locals {
     DB_NAME                          = module.sql.database_name
     # La precarga de costos es del API; el job consulta lo suyo.
     COST_WARM_ENABLED = "false"
+    # Su archivo propio en los registros del File Share (app/core/jsonl.py): una ejecucion a la vez.
+    CLOUDOPS_ESCRITOR = "collector"
     # Mismo File Share que el API: ahi deja las vistas precalculadas del panel
     # (app/readmodel), para que leerlas no despierte la base.
     DATA_DIR = local.data_mount_path

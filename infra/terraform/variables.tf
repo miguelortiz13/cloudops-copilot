@@ -118,6 +118,23 @@ variable "role_members" {
   }
 }
 
+variable "api_min_replicas" {
+  description = "Replicas minimas del API. 0 = escala a cero sin trafico (laboratorio); en produccion, 2 o mas (plan 15, A1)."
+  type        = number
+  default     = 0
+}
+
+variable "api_max_replicas" {
+  description = "Replicas maximas del API. Con mas de una, cupos, tokens MCP y registros ya son compartidos (plan 15, A1)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.api_max_replicas >= 1 && var.api_max_replicas >= var.api_min_replicas
+    error_message = "api_max_replicas debe ser al menos 1 y no menor que api_min_replicas."
+  }
+}
+
 variable "access_review_enabled" {
   description = <<-EOT
     Revisión trimestral de accesos (fase 8.4): da a la identidad del API el permiso de Microsoft Graph

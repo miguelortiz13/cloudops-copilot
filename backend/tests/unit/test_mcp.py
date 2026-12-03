@@ -24,7 +24,9 @@ def cliente(monkeypatch, tmp_path):
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(auth, "AUTH_ENABLED", True)
-    mcp._uso.clear()
+    from app.llm import limits
+
+    limits.reiniciar()
     auditados = []
     monkeypatch.setattr(mcp, "auditar", lambda u, accion, objetivo=None, detalle=None, resultado="ok":
                         auditados.append((u.actor, accion, objetivo, resultado)))
@@ -108,3 +110,33 @@ def test_gestion_de_tokens_solo_administrador(cliente, monkeypatch):
     assert cliente.delete(f"/api/ia/mcp/tokens/{nuevo['id']}").json() == {"revoked": nuevo["id"]}
     assert cliente.delete(f"/api/ia/mcp/tokens/{nuevo['id']}").status_code == 404
     assert [a[1] for a in cliente.auditados] == ["mcp.token.emitir", "mcp.token.revocar"]
+
+
+def test_con_base_los_tokens_y_el_cupo_son_de_todas_las_replicas(cliente, monkeypatch, tmp_path):
+    """Plan 15, A1: el archivo de antes se importa una vez; revocar y el cupo se ven desde cualquier réplica."""
+    from app.db import engine as db
+    from app.db.models import Base
+    from app.llm import limits
+
+    ahora = datetime.now(timezone.utc)
+    previo = mcp.emitir("de-antes", 30, "ana@x", ahora)  # sin base: queda en tokens.json
+    monkeypatch.setattr(config, "DATABASE_URL", f"sqlite:///{tmp_path / 'm.db'}")
+    db.reset_engine()
+    Base.metadata.create_all(db.get_engine())
+    monkeypatch.setattr(mcp, "_importado", False)
+    try:
+        assert mcp.validar(previo["token"], ahora)["id"] == previo["id"]  # importado
+        assert not (tmp_path / "mcp" / "tokens.json").exists() and (tmp_path / "mcp" / "tokens.importado").exists()
+        nuevo = mcp.emitir("nuevo", 30, "ana@x", ahora)
+        assert {t["id"] for t in mcp._leer()} == {previo["id"], nuevo["id"]}
+        # Otra réplica (otro proceso, misma base): lo que revoca una lo ve la otra al instante.
+        assert mcp.revocar(nuevo["id"], "admin@x") and not mcp.revocar(nuevo["id"], "admin@x")
+        assert mcp.validar(nuevo["token"], ahora) is None
+        monkeypatch.setattr(mcp, "MAX_POR_HORA", 2)
+        limits.reiniciar()
+        assert [mcp._cupo("t1") for _ in range(3)] == [True, True, False]
+        from app.db.models import UsageMark
+        with db.session_scope() as s:
+            assert s.query(UsageMark).filter(UsageMark.key == "mcp:t1").count() == 2  # el rechazado no consume
+    finally:
+        db.reset_engine()

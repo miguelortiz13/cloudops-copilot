@@ -55,6 +55,7 @@ module "k8s_watch" {
   command = ["python", "-m", "app.collectors.k8s_watch"]
   volumes = { (local.data_share) = local.data_mount_path }
   env = {
+    CLOUDOPS_ESCRITOR                = "k8s-watch"
     AZURE_MANAGED_IDENTITY_CLIENT_ID = module.api_identity.client_id
     K8S_CLUSTERS                     = join(",", sort(var.kubernetes_clusters))
     K8S_SNAPSHOT_ACCOUNT             = module.storage.name

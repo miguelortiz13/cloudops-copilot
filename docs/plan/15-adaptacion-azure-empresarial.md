@@ -96,6 +96,22 @@ Detalle en [`a0-despues-d1-d2-sqlserver.md`](../perf/a0-despues-d1-d2-sqlserver.
 
 **Orden decidido**: D1, D2 y D3 primero (son días, no semanas) y se repite la medición; después A1 (estado compartido) y A2 (lectura en SQL), que absorbe D4.
 
+## Resultado de la A1 (3-dic-2026)
+
+**Aceptación cumplida** con [`perf/replicas.py`](../../backend/perf/replicas.py): tres procesos del API sobre el mismo SQL Server y el mismo `DATA_DIR` comparten tokens MCP, cupo por token (la sexta llamada se rechaza en la réplica que sea) y revocación (rige al instante en las tres).
+
+| Estado | Antes | Ahora |
+|---|---|---|
+| Tokens MCP | `tokens.json`, reescrito en cada uso | Tabla `mcp_tokens`; revocar es una actualización condicional; el archivo previo se importa solo |
+| Cupos de IA y MCP | En memoria de cada réplica (N réplicas = N veces el cupo) | Tabla `usage_marks` (marca por uso, ventana de hora y día); sin base, en memoria |
+| Registros de avisos y trazas | Un archivo por mes, agregado por todos | Un archivo por escritor (`AAAA-MM.<réplica o job>.jsonl`); la lectura los junta, sin despertar la base |
+| Réplicas del API | Fijas en 0–1 | `api_min_replicas` y `api_max_replicas` en Terraform (por defecto 0–1: laboratorio) |
+
+**Límites que quedan, a propósito**:
+- *Ajustes y silencios* siguen en `ajustes.json` con escritura atómica: dos guardados humanos al mismo instante desde réplicas distintas pueden perder uno. Pasarlos a la base despertaría la base serverless cada 10 minutos (k8s-watch lee los silencios); se revisa con L6 (base sin pausa).
+- *Cachés por réplica* (catálogo 60 s, accesos temporales 60 s, membresía de Entra ID 10 min): un cambio tarda hasta ese tiempo en verse en otra réplica.
+- *Diagnóstico de incidentes* sigue en el proceso del API tras responder: con `api_min_replicas ≥ 2` el riesgo de perderlo baja (ya no escala a cero); moverlo a una cola queda para A4, junto con las alertas de Azure Monitor.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.
