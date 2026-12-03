@@ -351,3 +351,18 @@ def test_una_especial_se_aprueba_sin_pr_y_un_pr_fallido_se_reintenta(cliente):
     cliente.github.fallar = None
     r = cliente.post(f"/api/activos/golden-paths/{r['id']}/reintentar", headers=cliente.como("admin"), json={}).json()
     assert r["status"] == "abierto" and [e["event"] for e in r["events"]][-2:] == ["reintento", "pr_abierto"]
+
+
+def test_un_proyecto_en_azure_devops_recibe_su_pr_alli(cliente, monkeypatch):
+    """Plan 15, A6: el mismo flujo; el formato org/proyecto/repo elige Azure DevOps."""
+    from app.services import azure_devops
+    from tests.unit.test_azure_devops import AdoFalso
+
+    ado = AdoFalso()
+    monkeypatch.setattr(azure_devops.requests, "request", ado)
+    monkeypatch.setattr(azure_devops, "_token", lambda: "t")
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({**PROYECTOS, "pos": {"repo": "contoso/Plataforma/pos-infra", "location": "eastus2"}}))
+    r = cliente.aprobado("admin", project="pos", name="ventas").json()
+    assert r["status"] == "abierto" and r["pr_url"].endswith("/_git/pos-infra/pullrequest/42") and r["check_ok"] is True
+    assert cliente.github.llamadas == []  # GitHub no se toca
+    assert any(u.endswith("/commits/c1/statuses") for _, u, *_ in ado.llamadas)

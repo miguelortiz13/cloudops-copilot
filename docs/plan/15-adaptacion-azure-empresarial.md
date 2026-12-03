@@ -174,6 +174,16 @@ Qué cambió:
 
 **Para el piloto**: actualizar el agente en cada clúster (`kubectl apply -k k8s-agent/`) y acordar con los equipos la convención de etiquetas; lo que no la siga sigue entrando por namespace o tag `Project`.
 
+## Resultado de la A6 (3-dic-2026)
+
+**Aceptación cumplida** (contra el API de Azure DevOps simulado): una solicitud aprobada de un proyecto en Azure DevOps abre su PR allí con su check.
+
+- [`azure_devops.py`](../../backend/app/services/azure_devops.py): la misma interfaz que la GitHub App (abrir el PR con un commit sobre la rama base, revisarlo, publicar el check), con la **identidad administrada** y sin PAT; si el PR falla se borra la rama; con `private = true` verifica que el proyecto sea privado.
+- El proveedor sale del formato del repositorio: `dueño/repo` es GitHub y `org/proyecto/repo` es Azure DevOps, también para las solicitudes ya guardadas.
+- El check `cloudops/guardrails` va como estado del commit: una política de rama puede exigirlo.
+
+**Para el piloto**: dar de alta la identidad del API en la organización (Basic, *Contribute* y *Contribute to pull requests*) y probar un PR real; no hay una organización de Azure DevOps disponible para probarlo aquí.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.

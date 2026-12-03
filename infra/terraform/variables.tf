@@ -246,7 +246,8 @@ variable "github_app_private_key" {
 
 variable "golden_paths" {
   description = <<-EOT
-    Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR, su rama base, entorno y
+    Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR (GitHub dueño/repo o Azure DevOps
+    org/proyecto/repo, con la identidad del API como usuario de la organización), su rama base, entorno y
     regiones. private = true solo si el repositorio lo es: entonces la tag Owner lleva el correo de quien pide.
     container_app_environment: referencia HCL al entorno de Container Apps del proyecto (p. ej. module.cae.id); sin ella
     no se ofrece el camino "servicio".
@@ -265,8 +266,8 @@ variable "golden_paths" {
   default = {}
 
   validation {
-    condition     = alltrue([for n, p in var.golden_paths : can(regex("^[a-z][a-z0-9]{1,14}$", n)) && can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", p.repo))])
-    error_message = "Cada proyecto lleva un nombre en minúsculas sin guiones y repo con el formato dueño/repositorio."
+    condition     = alltrue([for n, p in var.golden_paths : can(regex("^[a-z][a-z0-9]{1,14}$", n)) && can(regex("^[A-Za-z0-9-]+/([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+$", p.repo))])
+    error_message = "Cada proyecto lleva un nombre en minúsculas sin guiones y repo como dueño/repositorio (GitHub) u org/proyecto/repositorio (Azure DevOps)."
   }
 }
 
