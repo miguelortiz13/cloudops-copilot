@@ -1,0 +1,80 @@
+# 15. Adaptación a un ecosistema empresarial solo Azure
+
+Plan aparte de las fases 8 y 9: llevar la plataforma de un laboratorio (una suscripción, decenas de recursos, una réplica) a un **producto grande en Azure**: muchos productos y microservicios, **más de 3.000 recursos en varias suscripciones** y microservicios en **AKS**. Este documento no nombra organizaciones ni guarda datos de ningún tenant: la configuración real vive fuera del repositorio público.
+
+## Diagnóstico: qué aguanta y qué no
+
+**Ya escala** (sin cambios de fondo):
+
+| Pieza | Por qué |
+|---|---|
+| Inventario | Azure Resource Graph con paginación y descubrimiento de todas las suscripciones visibles (`resourcecontainers`), con filtro `AZURE_ALLOWED_SUBSCRIPTIONS`. 3.000 recursos son 3 páginas |
+| Acceso por área y equipo | Perfiles, alcance por proyecto/namespace, "Ver como", accesos temporales y revisión trimestral, en el mismo punto de control para API, chat y MCP |
+| Kubernetes | Agente de solo lectura por clúster que envía una foto cada 5 minutos (modelo *push*): decenas de clústeres no cambian el diseño |
+| Identidad y despliegue | Entra ID, identidad administrada, Terraform con módulos versionados, CI/CD |
+| Solicitudes de infraestructura | Flujo con aprobación y PR por proyecto (fase 9) |
+
+**No aguanta esa escala** (los `shortcut:` del código ya lo anotan):
+
+| # | Límite actual | Riesgo con 3.000+ recursos y N suscripciones | Cambio |
+|---|---|---|---|
+| L1 | **Una réplica** del API y estado en memoria: cupos de IA y MCP, caché de accesos temporales, diagnóstico de incidentes en el proceso | Con 2+ réplicas los cupos y la caché divergen; escalar a cero corta diagnósticos | Estado compartido en la base (o Redis) y diagnósticos en un job; `min_replicas ≥ 2` |
+| L2 | **Archivos en `DATA_DIR`** (Azure Files) sin bloqueo: tokens MCP, registro de avisos, trazas, ajustes, SLO | Escrituras concurrentes de varias réplicas y jobs | A tablas de la base |
+| L3 | **Costos por suscripción** con la API de consulta de Cost Management | *Throttling* (429) con decenas de suscripciones y datos por recurso | **Exportaciones de costos** (formato FOCUS, diario) a un storage y carga incremental; consulta a nivel de *management group* o cuenta de facturación (EA/MCA) |
+| L4 | **Modelo de lectura en memoria**: la lista de recursos y el catálogo filtran en Python sobre todo el inventario | 3.000 aguanta; 10.000+ con filtros y alcance por equipo se vuelve lento | Filtrar y paginar en SQL con índices por suscripción, tipo, tag `Project` y equipo |
+| L5 | **Un job diario secuencial** con todos los recolectores | Ventana larga, un fallo atrasa todo | Un job por recolector y por lote de suscripciones, en paralelo; inventario cada hora (Resource Graph es barato), costos diarios |
+| L6 | **Base serverless gratuita** (32 GB, pausa automática) | Costo diario por recurso: ~1,1 M filas al año con 3.000 recursos; pausas en horario laboral | General Purpose serverless sin pausa o provisionada, retención definida y particionado por mes |
+| L7 | **Creaciones manuales desde el Activity Log** por suscripción | Muchas llamadas; retención de 90 días | `resourcechanges` de Resource Graph (14 días, todas las suscripciones en una consulta) o Activity Log por *diagnostic settings* a un Log Analytics central |
+| L8 | **Reglas de seguridad propias** (estilo CIS) | Duplican lo que la empresa ya paga | Leer **Defender for Cloud** y **Azure Policy** desde Resource Graph (`securityresources`, `policyresources`) y dejar las reglas propias para lo que falte |
+| L9 | **Alertas de Kubernetes** vía Alertmanager propio | La empresa probablemente usa Azure Monitor (Prometheus administrado, Container Insights) | Ingesta de alertas de Azure Monitor (action group → webhook) y consultas PromQL al Azure Monitor workspace |
+| L10 | **Catálogo plano** de servicios | Un producto con decenas de microservicios necesita jerarquía | **Producto → servicio → componentes** (recursos y namespaces), con dueño por tag y por etiqueta de Kubernetes (`app.kubernetes.io/part-of`, `.../name`) |
+| L11 | **Golden paths y stacks sobre GitHub** | Muchas empresas Azure usan **Azure DevOps Repos** | Proveedor de repositorios intercambiable: GitHub App o Azure DevOps (identidad administrada o service connection) |
+| L12 | **IA con Gemini** | Datos operativos fuera del tenant | **Azure OpenAI** con *private endpoint* y cuota por usuario; el resto del motor no cambia |
+| L13 | **Exposición pública** del API, SQL y storage | Normas corporativas: red privada | VNet, *private endpoints*, entorno de Container Apps interno o con Front Door + WAF, Key Vault para todo secreto |
+
+## Dependencias que hay que tener en el tenant destino
+
+| Área | Qué se necesita | Quién lo da |
+|---|---|---|
+| Jerarquía | *Management groups* con las suscripciones del producto; lista de las que entran | Plataforma / cloud governance |
+| Lectura de la nube | Identidad del API con **Reader**, **Monitoring Reader**, **Security Reader** y **Log Analytics Reader** en el *management group* raíz del producto | Owner del MG |
+| Costos | **Cost Management Reader** en el MG o lector de la cuenta de facturación (EA/MCA); **exportación diaria** de costos a un storage | Billing / FinOps |
+| Entra ID | Registro de las apps (API y SPA) en el tenant, grupos por área y equipo, `GroupMember.Read.All` con consentimiento de administrador | Identidad |
+| Kubernetes | Por clúster: el agente (namespace, secreto) o, si existe, acceso de lectura al Azure Monitor workspace; mapa namespace → equipo | Dueños de AKS |
+| Seguridad | Defender for Cloud habilitado (planes en uso) y asignaciones de Azure Policy | Seguridad |
+| Repositorios | GitHub (App) o Azure DevOps (proyecto, permisos para crear ramas y PR) por producto | DevOps |
+| IA | Recurso de Azure OpenAI con cuota del modelo elegido y *private endpoint* | Plataforma / IA |
+| Avisos | Webhooks de Teams (Workflows) por área | Cada área |
+| Red | VNet y subred para Container Apps, DNS privado, reglas de salida a `management.azure.com`, `graph.microsoft.com` y el repositorio | Redes |
+| Repositorio de la plataforma | **Copia privada** (fork interno) para la configuración de la empresa: este repositorio es público | Plataforma |
+
+## Plan por etapas
+
+| # | Etapa | Entregable | Aceptación |
+|---|---|---|---|
+| A0 | **Medir antes de cambiar** | Generador de datos sintéticos (5.000 y 15.000 recursos, 30 suscripciones, 10 clústeres, 50 servicios) y prueba de carga del API (k6 o Locust) | Línea base de p95 por endpoint, memoria del API y duración de cada recolector |
+| A1 | **Estado compartido y varias réplicas** (L1, L2) | Cupos, cachés, tokens MCP, avisos, trazas y ajustes en la base; diagnósticos en un job | 3 réplicas con resultados idénticos; ningún archivo escrito en `DATA_DIR` salvo exportaciones |
+| A2 | **Lectura en SQL** (L4, L6) | Filtros, alcance y paginación en la base; índices; retención y tier de base | p95 < 1 s en *Recursos*, *Servicios* y *Hallazgos* con 15.000 recursos |
+| A3 | **Recolección a escala** (L3, L5, L7) | Jobs paralelos por recolector y lote; inventario por hora; costos desde exportaciones; cambios desde `resourcechanges` | Recolección completa < 30 min con 30 suscripciones; sin 429 de Cost Management |
+| A4 | **Fuentes corporativas** (L8, L9) | Defender for Cloud y Azure Policy como hallazgos; alertas de Azure Monitor como incidentes; PromQL al workspace | Hallazgos y alertas existentes aparecen sin reglas duplicadas |
+| A5 | **Producto y microservicios** (L10) | Jerarquía producto → servicio → componentes; dueños por tag y etiqueta; scorecards por producto | Cada microservicio de AKS aparece en su producto con su equipo |
+| A6 | **Repositorios y stacks** (L11 + fase 9) | Proveedor Azure DevOps para PRs y checks; stacks de la fase 9 sobre el mismo proveedor | Una solicitud aprobada abre el PR en Azure DevOps con su check |
+| A7 | **Despliegue corporativo** (L12, L13) | Terraform del entorno privado (VNet, private endpoints, Front Door/WAF), Azure OpenAI, entornos dev/qa/prod de la plataforma | Sin endpoints públicos salvo el de entrada; pruebas de humo en qa |
+| A8 | **Piloto** | Un producto y sus suscripciones, dos áreas y dos equipos | Un mes de uso con la revisión de accesos y las solicitudes en marcha |
+
+A0 va primero: los números deciden si A2 y A3 se adelantan o se recortan.
+
+## Cómo se trabaja este plan
+
+- Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.
+- Las pruebas se corren localmente antes de cada commit: `pytest`, `vitest`, `terraform validate` y los E2E en el contenedor de Playwright (los mismos de la CI).
+- Se integra a `main` **por etapas**, con un solo PR `develop → main` por etapa: corre la CI una vez y se despliega una vez. Antes de cada PR se trae `main` a `develop` para que no haya sorpresas.
+- Las migraciones se acumulan en orden en `develop` y se aplican juntas al desplegar.
+
+## Decisiones abiertas
+
+1. **Repositorios del producto**: ¿GitHub, Azure DevOps o ambos?
+2. **Facturación**: ¿EA, MCA o pago por uso? Define el scope de las exportaciones de costos.
+3. **Kubernetes**: ¿Prometheus administrado / Container Insights ya en uso, o el agente propio?
+4. **Red**: ¿la plataforma debe ser solo privada (VPN/ExpressRoute) o con entrada pública detrás de Front Door?
+5. **Volumen**: número real de suscripciones, clústeres, equipos y microservicios, para dimensionar A0.
