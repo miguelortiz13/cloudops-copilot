@@ -37,6 +37,20 @@ def _imagen_mutable(imagen: Optional[str]) -> bool:
     return ":" not in ultima or ultima.endswith(":latest")
 
 
+# Etiquetas de Kubernetes → las tags que ya usan los recursos de nube (plan 15, A5): un microservicio y su base de datos
+# se reconocen igual (Product, Service, Component, Owner). Agentes anteriores a la 1.4 no envían etiquetas.
+TAG_DE_ETIQUETA = {"app.kubernetes.io/part-of": "Product", "app.kubernetes.io/name": "Service",
+                   "app.kubernetes.io/component": "Component", "team": "Owner", "owner": "Owner"}
+
+
+def _etiquetas(labels: Dict[str, str]) -> Dict[str, str]:
+    tags: Dict[str, str] = {}
+    for etiqueta in ("team", "owner", "app.kubernetes.io/component", "app.kubernetes.io/name", "app.kubernetes.io/part-of"):
+        if labels.get(etiqueta):
+            tags[TAG_DE_ETIQUETA[etiqueta]] = str(labels[etiqueta])[:120]  # owner pisa a team
+    return tags
+
+
 class KubernetesProvider:
     nombre = "kubernetes"
 
@@ -94,7 +108,7 @@ class KubernetesProvider:
                 salida.append(Recurso(uid=self._uid_carga(cuenta, w), provider="kubernetes", account_uid=cuenta,
                                       native_id=f"{w['namespace']}/{w['name']}", name=w["name"],
                                       native_type=f"apps/{w['kind']}", canonical_type=None, region=None,
-                                      group_name=w["namespace"]))
+                                      group_name=w["namespace"], tags=_etiquetas(w.get("labels") or {})))
         return salida
 
     @staticmethod

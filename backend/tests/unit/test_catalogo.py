@@ -116,3 +116,40 @@ def test_el_listado_se_reusa_un_minuto_y_guardar_lo_renueva(monkeypatch):
     assert catalogo.listar() is primero and len(llamadas) == 1
     catalogo.guardar({"name": "Boutique", "cluster": "lab", "namespace": "boutique"}, "ana@x")
     assert {x["slug"] for x in catalogo.listar()["items"]} == {"tienda-en-linea", "boutique"} and len(llamadas) == 2
+
+
+def _microservicios():
+    """Un producto 'pos' con dos microservicios en AKS (etiquetas) y su base de datos en la nube (tags), más un 'api' de otro producto."""
+    w = lambda uid, nombre, ns, tags: Resource(uid=uid, provider="kubernetes", account_uid=CL, name=nombre, native_type="apps/Deployment",  # noqa: E731
+                                               tags=tags, group_name=ns, first_seen=AHORA, last_seen=AHORA)
+    with db.session_scope() as s:
+        s.add_all([w("k8s:pagos", "pagos-api", "pos", {"Product": "pos", "Service": "pagos", "Owner": "equipo-pagos"}),
+                   w("k8s:pagos2", "pagos-worker", "pos-jobs", {"Product": "pos", "Service": "pagos", "Owner": "equipo-pagos"}),
+                   w("k8s:caja", "caja", "pos", {"Product": "pos", "Service": "caja", "Owner": "equipo-caja"}),
+                   w("k8s:api-otro", "api", "crm", {"Product": "crm", "Service": "api"}),
+                   Resource(uid="azure:sqlpagos", provider="azure", account_uid="azure:sub/1", name="sql-pagos", native_type="x",
+                            tags={"Product": "pos", "Service": "pagos"}, first_seen=AHORA, last_seen=AHORA)])
+    catalogo._olvidar()
+
+
+def test_cada_microservicio_aparece_en_su_producto_con_su_equipo():
+    """Plan 15, A5: lo registrado con su puntaje y lo que el inventario descubre por etiquetas, por producto."""
+    _microservicios()
+    catalogo.guardar({"name": "Pagos", "product": "pos", "owner": "equipo-pagos"}, "ana@x")
+    d = catalogo.detalle("pagos")
+    assert {r["name"] for r in d["resources"]} == {"pagos-api", "pagos-worker", "sql-pagos"}  # dos namespaces y la base
+    pos = next(p for p in catalogo.productos()["items"] if p["name"] == "pos")
+    assert [x["slug"] for x in pos["services"]] == ["pagos"]
+    assert pos["discovered"] == [{"name": "caja", "owner": "equipo-caja", "resources": 1, "namespaces": ["lab/pos"]}]
+    assert set(pos["owners"]) == {"equipo-pagos", "equipo-caja"}
+    # Un "api" de otro producto no se mezcla con un servicio "api" de pos.
+    catalogo.guardar({"name": "api", "product": "pos"}, "ana@x")
+    assert catalogo.detalle("api")["resources_total"] == 0
+
+
+def test_un_equipo_ve_solo_los_productos_de_su_alcance():
+    from app.core.acceso import Alcance
+
+    _microservicios()
+    nombres = {p["name"] for p in catalogo.productos(Alcance(namespaces=frozenset({"lab/crm"})))["items"]}
+    assert nombres == {"crm"}

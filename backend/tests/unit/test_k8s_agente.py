@@ -501,3 +501,17 @@ def test_la_historia_de_incidencias_guarda_inicio_fin_y_duracion(monkeypatch, tm
     r = TestClient(app).get("/api/activos/kubernetes/homelab/historial?dias=365").json()
     assert set(r) == {"cluster", "days", "open", "closed", "median_minutes"} and r["days"] == 365
     assert TestClient(app).get("/api/activos/kubernetes/otro/historial").status_code == 404
+
+
+def test_de_cada_workload_solo_viajan_las_etiquetas_de_producto_servicio_y_dueno():
+    """Plan 15, A5: el agente manda las etiquetas para el catálogo, nunca todas (pueden traer datos internos)."""
+    from app.providers.kubernetes.provider import _etiquetas
+
+    w = {"metadata": {"namespace": "pagos", "name": "api", "labels": {
+        "app.kubernetes.io/part-of": "pos", "app.kubernetes.io/name": "pagos-api", "team": "equipo-pagos",
+        "owner": "ana@contoso.example", "pod-template-hash": "7d9f", "db-password": "no-debe-viajar"}}, "spec": {"replicas": 2}, "status": {}}
+    enviado = agente.carga("Deployment", w)["labels"]
+    assert enviado == {"app.kubernetes.io/part-of": "pos", "app.kubernetes.io/name": "pagos-api", "team": "equipo-pagos",
+                       "owner": "ana@contoso.example"}
+    assert _etiquetas(enviado) == {"Product": "pos", "Service": "pagos-api", "Owner": "ana@contoso.example"}  # owner gana a team
+    assert _etiquetas({"team": "equipo-pagos"}) == {"Owner": "equipo-pagos"}

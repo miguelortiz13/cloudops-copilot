@@ -83,6 +83,7 @@ class DatosServicio(BaseModel):
     runbook_url: Optional[str] = Field(default=None, max_length=300)
     check_url: Optional[str] = Field(default=None, max_length=300)
     project: Optional[str] = Field(default=None, max_length=120)
+    product: Optional[str] = Field(default=None, max_length=120)
     cluster: Optional[str] = Field(default=None, max_length=100)
     namespace: Optional[str] = Field(default=None, max_length=100)
 
@@ -97,6 +98,13 @@ def servicios(usuario: Usuario = requiere("lector")):
     """Los servicios del catálogo con su puntaje, y los proyectos y namespaces que todavía no tienen servicio."""
     _con_base()
     return catalogo.listar(usuario.alcance)
+
+
+@router.get("/api/activos/productos")
+def productos(usuario: Usuario = requiere("lector")):
+    """Producto → servicios del catálogo y microservicios descubiertos por sus etiquetas, con su dueño (plan 15, A5)."""
+    _con_base()
+    return catalogo.productos(usuario.alcance)
 
 
 @router.get("/api/activos/servicios/{slug}")

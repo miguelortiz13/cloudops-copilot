@@ -164,6 +164,16 @@ Qué cambió:
 
 **Pendiente**: consultas PromQL al Azure Monitor workspace para el diagnóstico (hoy el diagnóstico usa el agente de Kubernetes), y mover el diagnóstico a una cola si el volumen de alertas lo pide.
 
+## Resultado de la A5 (3-dic-2026)
+
+**Aceptación cumplida** (con datos simulados): cada microservicio de AKS aparece en su producto con su equipo, registrado o descubierto.
+
+- **Agente 1.4.0**: envía de cada workload solo `app.kubernetes.io/part-of`, `name`, `component`, `owner` y `team` (nunca todas las etiquetas); el inventario las guarda como las tags `Product`, `Service`, `Component` y `Owner` que ya usan los recursos de nube.
+- **Servicio con producto** (migración 0017): reúne lo que lleva su nombre en la tag `Service`, en uno o varios namespaces y en la nube, sin mezclar productos.
+- **`GET /api/activos/productos`** y *Por producto* en el panel: servicios con su madurez y microservicios descubiertos con su equipo, para registrarlos con un clic; para un equipo, solo lo suyo.
+
+**Para el piloto**: actualizar el agente en cada clúster (`kubectl apply -k k8s-agent/`) y acordar con los equipos la convención de etiquetas; lo que no la siga sigue entrando por namespace o tag `Project`.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.

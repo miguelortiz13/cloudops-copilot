@@ -404,6 +404,8 @@ class Service(Base):
     runbook_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
     check_url: Mapped[Optional[str]] = mapped_column(Unicode(300))
     project: Mapped[Optional[str]] = mapped_column(Unicode(120))  # valor de la tag Project
+    # Producto al que pertenece (plan 15, A5): la tag Product o la etiqueta app.kubernetes.io/part-of de sus componentes.
+    product: Mapped[Optional[str]] = mapped_column(Unicode(120))
     cluster: Mapped[Optional[str]] = mapped_column(String(100))
     namespace: Mapped[Optional[str]] = mapped_column(String(100))
     updated_by: Mapped[str] = mapped_column(Unicode(320))

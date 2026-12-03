@@ -7,7 +7,7 @@ const perfil = (access: Partial<NonNullable<Me['access']>>) => ({
 });
 const EQUIPO = Object.fromEntries(['inicio/resumen', 'activos/servicios', 'activos/recursos', 'activos/pedir', 'riesgo/hallazgos', 'operacion/incidentes']
   .map((s) => [s, 'lector' as const]));
-const LLAMADAS_DE_EQUIPO = /^(GET \/api\/(me|accounts|inventory\/(health|subscriptions)|inicio\/pendientes|activos\/(recursos|ficha|golden-paths|servicios(\/.+)?)|findings(\/\d+\/events)?|incidents(\/\d+|\/stats)?)|POST \/api\/chat)$/;
+const LLAMADAS_DE_EQUIPO = /^(GET \/api\/(me|accounts|inventory\/(health|subscriptions)|inicio\/pendientes|activos\/(recursos|ficha|golden-paths|productos|servicios(\/.+)?)|findings(\/\d+\/events)?|incidents(\/\d+|\/stats)?)|POST \/api\/chat)$/;
 
 test.describe('equipo', () => {
   test.use({ overrides: perfil({ teams: ['nexpos'], sections: EQUIPO }) });
