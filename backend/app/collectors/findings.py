@@ -18,9 +18,9 @@ recurso" (en Azure, la regla de seguridad concreta de un NSG) y que reglas no
 pudo evaluar: el recolector no sabe de que nube vienen.
 """
 
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from app.collectors.common import Contexto, Resultado
@@ -49,6 +49,24 @@ def _sincronizar_reglas(session: Session) -> None:
     session.flush()
 
 
+def _insertar_nuevos(session: Session, nuevos: List[Tuple[str, str, Hallazgo]], cuentas, momento) -> None:
+    """
+    Los hallazgos nuevos y su evento "detectado" en tres operaciones, no dos viajes por hallazgo (plan 15, A3): la
+    primera carga de un tenant grande son miles (2.700 con 15.000 recursos: 35 s en SQL Server fila por fila).
+    """
+    if not nuevos:
+        return
+    session.execute(insert(Finding), [
+        {"rule_id": r, "resource_uid": u, "account_uid": h.account_uid, "severity": h.severity, "status": "abierto",
+         "details": dict(h.details), "first_seen": momento, "last_seen": momento} for r, u, h in nuevos])
+    claves = {(r, u) for r, u, _ in nuevos}
+    ids = {(r, u): i for i, r, u in session.execute(select(Finding.id, Finding.rule_id, Finding.resource_uid).where(
+        Finding.account_uid.in_(cuentas), Finding.first_seen == momento)) if (r, u) in claves}
+    session.execute(insert(FindingEvent), [
+        {"finding_id": ids[(r, u)], "at": momento, "kind": "detectado", "from_status": None, "to_status": "abierto", "actor": ACTOR,
+         "note": None} for r, u, _ in nuevos])
+
+
 def recolectar(ctx: Contexto, session: Session) -> Resultado:
     momento = ctx.momento
     hoy = momento.date()
@@ -75,17 +93,12 @@ def recolectar(ctx: Contexto, session: Session) -> Resultado:
         session.add(FindingEvent(finding_id=hallazgo.id, at=momento, kind=tipo, from_status=desde,
                                  to_status=hasta, actor=ACTOR, note=nota))
 
+    nuevos: List[Tuple[str, str, Hallazgo]] = []
     for (regla_id, uid), item in detectados.items():
         detalle = dict(item.details)
         hallazgo = existentes.get((regla_id, uid))
         if hallazgo is None:
-            hallazgo = Finding(rule_id=regla_id, resource_uid=uid, account_uid=item.account_uid,
-                               severity=item.severity, status="abierto", details=detalle,
-                               first_seen=momento, last_seen=momento)
-            session.add(hallazgo)
-            session.flush()
-            evento(hallazgo, "detectado", None, "abierto")
-            conteo["nuevos"] += 1
+            nuevos.append((regla_id, uid, item))
             continue
 
         hallazgo.last_seen = momento
@@ -115,6 +128,8 @@ def recolectar(ctx: Contexto, session: Session) -> Resultado:
         hallazgo.status, hallazgo.resolved_at = "resuelto", momento
         conteo["resueltos"] += 1
 
+    _insertar_nuevos(session, nuevos, cuentas, momento)
+    conteo["nuevos"] = len(nuevos)
     session.flush()
     abiertos = session.scalar(select(func.count()).select_from(Finding).where(
         Finding.account_uid.in_(cuentas), Finding.status.in_(("abierto", "asumido"))))

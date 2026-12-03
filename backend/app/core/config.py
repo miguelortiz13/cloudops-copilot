@@ -92,6 +92,9 @@ PIPELINE_DIR = BACKEND_DIR / "pipelines" / "inventory"
 # Cuenta de almacenamiento donde viven los estados de Terraform de la
 # organizacion. Vacia = la cobertura real de IaC queda desactivada.
 TFSTATE_ACCOUNT = os.getenv("TFSTATE_ACCOUNT", "").strip()
+# Costos desde exportaciones FOCUS en un storage (plan 15, A3): https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>.
+# Vacío = la consulta de Cost Management por suscripción de siempre.
+COST_EXPORT_URL = os.getenv("COST_EXPORT_URL", "").strip()
 TFSTATE_CONTAINER = os.getenv("TFSTATE_CONTAINER", "tfstate")
 # Admite varias cuentas: "cuenta1,cuenta2/otro-contenedor". Sin contenedor
 # explicito se usa TFSTATE_CONTAINER. Es lo normal cuando cada proyecto guarda

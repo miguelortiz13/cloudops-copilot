@@ -66,7 +66,7 @@ module "collector" {
   image   = var.api_image
   command = ["python", "-m", "app.collectors.run"]
   volumes = { (local.data_share) = local.data_mount_path }
-  env     = merge(local.collector_env, local.aws_env)
+  env     = merge(local.collector_env, local.aws_env, local.cost_export_env)
 
   # La URL del webhook y la clave del modelo son credenciales: van como secretos, no como variables.
   secrets = merge(
@@ -79,4 +79,43 @@ module "collector" {
     local.area_notify_env,
     local.gemini_enabled ? { GEMINI_API_KEY = "gemini-api-key" } : {},
   )
+}
+
+# ---------------------------------------------------------------------------
+# Escala empresarial (plan 15, A3)
+# ---------------------------------------------------------------------------
+
+locals {
+  # Costos desde exportaciones FOCUS (app/providers/azure/exportaciones.py) en lugar de consultar suscripcion por suscripcion.
+  cost_export_env = var.cost_export_url != "" ? { COST_EXPORT_URL = var.cost_export_url } : {}
+}
+
+# Leer las exportaciones con la identidad del API y los jobs (solo lectura de blobs de esa cuenta).
+resource "azurerm_role_assignment" "cost_export_reader" {
+  count                = var.cost_export_storage_account_id != "" ? 1 : 0
+  scope                = var.cost_export_storage_account_id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = module.api_identity.principal_id
+}
+
+# Inventario por hora (Resource Graph es barato): el panel ve altas y bajas sin esperar al job diario.
+module "collector_inventory" {
+  count  = var.inventory_cron != "" ? 1 : 0
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.4.0"
+
+  name                         = "caj-${local.base}-inventory"
+  resource_group_name          = module.rg.name
+  location                     = module.rg.location
+  container_app_environment_id = module.cae.id
+  tags                         = local.tags
+
+  cron_expression            = var.inventory_cron
+  replica_timeout_in_seconds = 1200
+  replica_retry_limit        = 0
+  identity_ids               = [module.api_identity.id]
+
+  image   = var.api_image
+  command = ["python", "-m", "app.collectors.run", "--only", "inventory,classification,readmodel"]
+  volumes = { (local.data_share) = local.data_mount_path }
+  env     = merge(local.collector_env, local.aws_env, { CLOUDOPS_ESCRITOR = "collector-inventory" })
 }

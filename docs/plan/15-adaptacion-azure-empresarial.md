@@ -131,6 +131,29 @@ Qué cambió: cada vista del modelo de lectura se parsea **una vez por recolecci
 
 Se decidió **no** mover estas lecturas a consultas SQL: con la vista precalculada en memoria, filtrar 15.000 elementos cuesta milisegundos y no despierta la base. SQL vuelve a ser la opción si un tenant supera ~100.000 recursos (memoria por réplica).
 
+## Resultado de la A3 (3-dic-2026)
+
+**Aceptación cumplida**: 15.000 recursos en 30 suscripciones sobre SQL Server, con los recolectores reales ([`perf/recoleccion.py`](../../backend/perf/recoleccion.py)); solo el trabajo de la plataforma, sin la latencia de Azure:
+
+| Paso | Línea base (A0) | Primera carga | Un día después |
+|---|---|---|---|
+| inventory | 36 s | 4,7 s | 4,1 s |
+| classification | 28 s | 4,2 s | 1,6 s |
+| costs | 435 s | 53 s | 31 s |
+| findings | 35 s | 0,9 s | 2,3 s |
+| readmodel | 8 s | 9,9 s | 8,9 s |
+| **Total** | **9 min** | **73 s** | **48 s** |
+
+Con la latencia de Azure (unas 15 páginas de Resource Graph y ~10 MB comprimidos de exportación al mes) se estima en **~5 min**, muy por debajo de los 30 del objetivo.
+
+Qué cambió:
+- **Cargas masivas** con el `executemany` del driver (D3) y los **hallazgos nuevos en tres operaciones** en vez de dos viajes por hallazgo.
+- **Costos desde exportaciones FOCUS** (L3): `cost_export_url` en Terraform; sin consultas por suscripción, sin 429. Sin la variable, la consulta de siempre.
+- **Inventario por hora** opcional (`inventory_cron`, job aparte con inventario, clasificación y vistas).
+- **L7 ya estaba resuelto**: los creadores salen de `resourcechanges` de Resource Graph (una consulta para todas las suscripciones), no del Activity Log.
+
+**No se partió el job diario en jobs paralelos por lote (L5)**: con Resource Graph y exportaciones la recolección no depende del número de suscripciones y tarda minutos; se revisa si el piloto lo pide.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.

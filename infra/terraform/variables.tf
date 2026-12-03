@@ -300,6 +300,29 @@ variable "sql_location" {
 }
 
 
+variable "cost_export_url" {
+  description = "Exportacion FOCUS de Cost Management (plan 15, A3): https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>. Vacio = consulta por suscripcion."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cost_export_url == "" || can(regex("^https://[a-z0-9]+\\.blob\\.core\\.windows\\.net/[a-z0-9-]+", var.cost_export_url))
+    error_message = "cost_export_url debe ser https://<cuenta>.blob.core.windows.net/<contenedor>[/<prefijo>]."
+  }
+}
+
+variable "cost_export_storage_account_id" {
+  description = "Id de la cuenta de storage de la exportacion de costos: se le da Storage Blob Data Reader a la identidad del API. Vacio = el rol se asigna aparte."
+  type        = string
+  default     = ""
+}
+
+variable "inventory_cron" {
+  description = "Inventario por hora, p. ej. \"30 * * * *\" (plan 15, A3). Vacio = solo el job diario. Evitar la hora del job diario."
+  type        = string
+  default     = ""
+}
+
 variable "collector_cron" {
   description = "Horario del recolector diario (cron, UTC). Por defecto 06:00 UTC: Cost Management ya consolidó el día anterior. Debe ser diario a una hora fija: el API calcula con esa hora cuándo vencen las vistas precalculadas."
   type        = string
