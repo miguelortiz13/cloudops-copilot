@@ -149,3 +149,36 @@ def test_estado_sin_base(monkeypatch):
     for nombre in ("DATABASE_URL", "DB_SERVER", "DB_NAME"):
         monkeypatch.setattr(config, nombre, "")
     assert TestClient(app).get("/api/admin/database").json()["configured"] is False
+
+
+def test_base_ocupada_o_pool_agotado_responde_503_con_retry_after(monkeypatch, tmp_path):
+    """Plan 15, D3: el pool agotado no se convierte en un 500 tras 30 s."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    from app.core import config
+    from app.db import engine as db
+    from app.main import app
+
+    monkeypatch.setattr(config, "DATABASE_URL", f"sqlite:///{tmp_path / 'p.db'}")
+
+    def agotado(timeout=None):
+        raise PoolTimeout("QueuePool limit of size 10 overflow 20 reached")
+
+    monkeypatch.setattr(db, "connect", agotado)
+    r = TestClient(app).get("/api/incidents")
+    assert r.status_code == 503 and r.headers["Retry-After"] == "5" and "ocupada" in r.json()["detail"]
+
+
+def test_el_pool_usa_la_configuracion_fuera_de_sqlite(monkeypatch):
+    from app.core import config
+    from app.db import engine as db
+
+    monkeypatch.setattr(config, "DATABASE_URL", "mssql+mssqlpython://u@servidor/base")
+    monkeypatch.setattr(config, "DB_POOL_SIZE", 12)
+    db.reset_engine()
+    try:
+        pool = db.get_engine().pool
+        assert (pool.size(), pool._max_overflow, pool._timeout) == (12, config.DB_POOL_MAX_OVERFLOW, config.DB_POOL_TIMEOUT_SECONDS)
+    finally:
+        db.reset_engine()

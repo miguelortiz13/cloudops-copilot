@@ -118,6 +118,11 @@ DB_SERVER = os.getenv("DB_SERVER", "").strip()
 DB_NAME = os.getenv("DB_NAME", "").strip()
 # Una base serverless pausada tarda hasta un minuto en reanudarse.
 DB_RESUME_TIMEOUT_SECONDS = int(os.getenv("DB_RESUME_TIMEOUT_SECONDS", "90"))
+# Pool de conexiones del API (plan 15, D3): con los valores de SQLAlchemy (5 + 10, 30 s de espera) diez peticiones
+# lentas lo agotaban y el resto daba 500 tras 30 s. Esperar poco y responder 503 libera el hilo.
+DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
+DB_POOL_MAX_OVERFLOW = int(os.getenv("DB_POOL_MAX_OVERFLOW", "20"))
+DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "10"))
 AZURE_MANAGED_IDENTITY_CLIENT_ID = os.getenv("AZURE_MANAGED_IDENTITY_CLIENT_ID", "").strip()
 
 # ---------------------------------------------------------------------------

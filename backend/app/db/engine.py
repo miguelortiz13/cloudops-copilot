@@ -75,8 +75,11 @@ def get_engine() -> Engine:
             url = database_url()
             if url is None:
                 raise DatabaseUnavailable("La base de datos no esta configurada (DB_SERVER/DB_NAME o DATABASE_URL).")
-            # pool_pre_ping descarta conexiones que murieron con una pausa.
-            _engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800)
+            # pool_pre_ping descarta conexiones que murieron con una pausa. SQLite (pruebas) queda con lo de siempre.
+            pool = {} if str(url).startswith("sqlite") else {
+                "pool_size": config.DB_POOL_SIZE, "max_overflow": config.DB_POOL_MAX_OVERFLOW,
+                "pool_timeout": config.DB_POOL_TIMEOUT_SECONDS}
+            _engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, **pool)
     return _engine
 
 
