@@ -24,8 +24,6 @@ from app.db.models import CollectorRun, CostDaily
 DIAS_INICIALES = 364
 DIAS_MOVILES = 7
 FUENTE = "query"
-# Filas por INSERT: 9 columnas × 200 = 1.800 parámetros, debajo del tope de 2.100 de SQL Server (plan 15).
-LOTE = 200
 
 
 def recolectar(ctx: Contexto, session: Session, nombre: str = "costs", fuente: str = FUENTE,
@@ -56,13 +54,13 @@ def recolectar(ctx: Contexto, session: Session, nombre: str = "costs", fuente: s
             CostDaily.account_uid == cuenta, CostDaily.source == fuente, CostDaily.charge_date >= desde,
         ))
     filas = [f for f in resultado.filas if f.charge_date >= desde and f.account_uid in cubiertas]
-    # Un INSERT de varias filas por lote: fila por fila, con el id autoincremental, era un viaje a la base por fila
-    # (316.000 filas, 7 minutos en SQL Server con 15.000 recursos).
+    # Una carga masiva (executemany del driver, ver app/db/engine.py): fila por fila con el ORM, que pide el id de
+    # cada una, era un viaje a la base por fila (316.000 filas, 7 minutos en SQL Server con 15.000 recursos).
     valores = [{"charge_date": f.charge_date, "account_uid": f.account_uid, "resource_uid": f.resource_uid,
                 "service_name": f.service_name, "billed_cost": f.billed_cost, "effective_cost": f.effective_cost,
                 "currency": f.currency, "source": fuente} for f in filas]
-    for i in range(0, len(valores), LOTE):
-        session.execute(insert(CostDaily).values(valores[i:i + LOTE]))
+    if valores:
+        session.execute(insert(CostDaily), valores)
     session.flush()
 
     total = session.scalar(select(func.coalesce(func.sum(CostDaily.billed_cost), 0)).where(

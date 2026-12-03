@@ -79,6 +79,21 @@ Herramientas en [`backend/perf/`](../../backend/perf/) y números en [`docs/perf
 
 **Lo que sí escala**: inventario, clasificación y hallazgos (≤ 2 s con 15.000), la lista paginada de recursos (≤ 1,7 s p95 con 15.000) y el alcance por equipo (≤ 125 ms por petición con 15.000). **Costos** tarda 52 s con 316.000 filas: aceptable en un job, pero confirma que con datos reales hay que pasar a exportaciones (L3).
 
+**Corrección de la medición (SQL Server)**: la primera línea base usó SQLite, que con varios hilos se degrada por sí solo (8 ms → 3,3 s la misma consulta con `sqlite3` puro). La línea base válida es la de SQL Server 2022 en Docker, el mismo motor que Azure SQL: [`a0-linea-base-sqlserver.md`](../perf/a0-linea-base-sqlserver.md). Con él aparece además el costo real de la recolección: **costos 7,3 min** con 15.000 recursos, por insertar fila por fila.
+
+### Después de D1, D2 y D3 (SQL Server, 10 concurrentes, p50)
+
+| | 5.000 antes → después | 15.000 antes → después |
+|---|---|---|
+| *Servicios* (D1) | 30 s → **1,3 s** | > 60 s (todas con *timeout*) → **3,7 s** |
+| *Mis pendientes* (D2) | 5 s → **0,6 s** | 15 s → **0,7 s** |
+| *Estadísticas de incidentes* (cascada) | 0,46 s → 0,44 s | 28 s → **1,4 s** |
+| Recolector de costos (D3) | 158 s → **40 s** | 435 s → **52 s** |
+
+Detalle en [`a0-despues-d1-d2-sqlserver.md`](../perf/a0-despues-d1-d2-sqlserver.md). D3 dejó además el pool configurable (`DB_POOL_SIZE` 10, `DB_POOL_MAX_OVERFLOW` 20, `DB_POOL_TIMEOUT_SECONDS` 10), 503 con `Retry-After` cuando se agota, y las cargas masivas con el `executemany` del driver (`use_insertmanyvalues=False`, 6,6 s → 1,0 s por 10.000 filas).
+
+**Lo que sigue lento** (va a A2): *Activos clasificados* (8,5 s) e *Informe de inventario* (6,5 s) devuelven 9–10 MB; *Hallazgos* (3,4 s) devuelve todos sin paginar (2,6 MB); el resto de los recolectores (inventario, clasificación, hallazgos: 28–36 s con 15.000) todavía escribe fila por fila con el ORM.
+
 **Orden decidido**: D1, D2 y D3 primero (son días, no semanas) y se repite la medición; después A1 (estado compartido) y A2 (lectura en SQL), que absorbe D4.
 
 ## Cómo se trabaja este plan

@@ -76,9 +76,11 @@ def get_engine() -> Engine:
             if url is None:
                 raise DatabaseUnavailable("La base de datos no esta configurada (DB_SERVER/DB_NAME o DATABASE_URL).")
             # pool_pre_ping descarta conexiones que murieron con una pausa. SQLite (pruebas) queda con lo de siempre.
+            # use_insertmanyvalues=False: las cargas masivas usan el executemany del driver (arrays de parámetros),
+            # 6-7 veces más rápido en SQL Server que el INSERT de varias filas que arma SQLAlchemy (plan 15).
             pool = {} if str(url).startswith("sqlite") else {
                 "pool_size": config.DB_POOL_SIZE, "max_overflow": config.DB_POOL_MAX_OVERFLOW,
-                "pool_timeout": config.DB_POOL_TIMEOUT_SECONDS}
+                "pool_timeout": config.DB_POOL_TIMEOUT_SECONDS, "use_insertmanyvalues": False}
             _engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, **pool)
     return _engine
 

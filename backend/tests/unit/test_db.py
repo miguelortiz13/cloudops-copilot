@@ -180,5 +180,6 @@ def test_el_pool_usa_la_configuracion_fuera_de_sqlite(monkeypatch):
     try:
         pool = db.get_engine().pool
         assert (pool.size(), pool._max_overflow, pool._timeout) == (12, config.DB_POOL_MAX_OVERFLOW, config.DB_POOL_TIMEOUT_SECONDS)
+        assert db.get_engine().dialect.use_insertmanyvalues is False  # cargas masivas con el executemany del driver
     finally:
         db.reset_engine()
