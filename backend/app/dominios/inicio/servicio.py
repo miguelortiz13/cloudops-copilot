@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import Unicode, and_, cast, false, func, or_, select
 
 from app.ai.incidentes import ABIERTOS
 from app.ai import guardas
@@ -85,9 +85,18 @@ def pendientes(actor: str, ahora: Optional[datetime] = None) -> List[Dict[str, A
                 agregar("incidente", f"#{i.id} {i.title}", f"Severidad {i.severity} y sin responsable", URGENCIA[i.severity],
                         f"#/operacion/incidentes/{i.id}", i.opened_at, detalle)
 
+        # Solo lo que puede ser de la persona (plan 15, D2): aceptados por vencer, asignados a ella, o sin responsable en un
+        # recurso cuyas tags la nombran. El resto de los hallazgos abiertos no se lee: con miles, esta consulta era la página.
+        mio = or_(
+            and_(Finding.status == "aceptado", Finding.accepted_until.is_not(None), Finding.accepted_until <= hoy + PRONTO),
+            and_(Finding.status.in_(("abierto", "asumido")), func.lower(Finding.owner) == actor.strip().lower()),
+            and_(Finding.status == "abierto", Finding.owner.is_(None),
+                 func.lower(cast(Resource.tags, Unicode)).contains(actor.strip().lower(), autoescape=True)),
+        ) if actor.strip() else and_(Finding.status == "aceptado", Finding.accepted_until.is_not(None),
+                                     Finding.accepted_until <= hoy + PRONTO)
         filas = s.execute(select(Finding, Rule.title, Resource.name, Rule.remediation, Resource.tags).join(Rule, Rule.id == Finding.rule_id)
                           .outerjoin(Resource, Resource.uid == Finding.resource_uid)
-                          .where(Finding.status != "resuelto"))
+                          .where(Finding.status != "resuelto", mio))
         for f, regla, recurso, remediacion, tags in filas:
             titulo = f"{regla} · {recurso or f.resource_uid.rsplit('/', 1)[-1]}"
             if f.status == "aceptado" and f.accepted_until and f.accepted_until - hoy <= PRONTO:
