@@ -49,3 +49,6 @@ Thumbs.db
 # Planes de Terraform (pueden contener valores sensibles)
 *.tfplan
 tfplan
+
+# Permisos locales de Claude Code
+.claude/settings.local.json

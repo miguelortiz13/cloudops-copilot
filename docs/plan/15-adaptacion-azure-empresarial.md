@@ -64,6 +64,23 @@ Plan aparte de las fases 8 y 9: llevar la plataforma de un laboratorio (una susc
 
 A0 va primero: los números deciden si A2 y A3 se adelantan o se recortan.
 
+## Resultados de la A0 (2-dic-2026)
+
+Herramientas en [`backend/perf/`](../../backend/perf/) y números en [`docs/perf/a0-linea-base.md`](../perf/a0-linea-base.md): 5.000 y 15.000 recursos en 30 suscripciones, 10 usuarios concurrentes, un proceso uvicorn como en producción (SQLite y disco local: los tiempos absolutos en Azure SQL y Azure Files serán mayores).
+
+**Conclusión: hoy la plataforma no soporta 3.000+ recursos con varios usuarios a la vez.** No por la recolección, que escala bien, sino por cuatro defectos del API que se corrigen sin cambiar la arquitectura:
+
+| # | Defecto | Evidencia | Corrección (antes de A1) |
+|---|---|---|---|
+| D1 | **Catálogo de servicios O(servicios × recursos)** sin caché: carga todos los recursos como objetos en cada visita | *Servicios* > 60 s con 5.000 recursos; 5 errores 500 | Agrupar recursos por proyecto y namespace una vez; precalcular en el modelo de lectura |
+| D2 | **Mis pendientes** lee todos los hallazgos abiertos con las tags de su recurso en cada visita | 18 s (5.000) → 58 s (15.000) | Filtrar en SQL lo que es de la persona; el resto, del modelo de lectura |
+| D3 | **Un endpoint lento tumba todos**: un solo proceso, el *threadpool* se llena y el **pool de conexiones** (5 + 10, por defecto) se agota | Con 15.000, después de *Servicios* todo da *timeout*, incluso lo que tardaba 80 ms | Pool dimensionado y con espera corta, tiempo máximo por consulta, varios *workers* |
+| D4 | **Vistas JSON enteras** (inventario de 10 MB) leídas y serializadas por petición; memoria del API 99 → **688 MB** | *Informe de inventario*, *Activos clasificados*, *Valor*: 3,5–4,5 s con 5.000 | Paginar y filtrar en SQL (A2); no devolver el inventario completo |
+
+**Lo que sí escala**: inventario, clasificación y hallazgos (≤ 2 s con 15.000), la lista paginada de recursos (≤ 1,7 s p95 con 15.000) y el alcance por equipo (≤ 125 ms por petición con 15.000). **Costos** tarda 52 s con 316.000 filas: aceptable en un job, pero confirma que con datos reales hay que pasar a exportaciones (L3).
+
+**Orden decidido**: D1, D2 y D3 primero (son días, no semanas) y se repite la medición; después A1 (estado compartido) y A2 (lectura en SQL), que absorbe D4.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.
