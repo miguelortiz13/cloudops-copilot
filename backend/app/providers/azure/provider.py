@@ -220,7 +220,37 @@ class AzureProvider:
                 details={k: item[k] for k in CAMPOS_DETALLE if item.get(k) is not None},
             )
             hallazgos[(h.rule_id, h.resource_uid)] = h
-        return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia)
+        externos = self._externos(subs) if config.HALLAZGOS_EXTERNOS else None
+        if externos is None:
+            return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia)
+        for e in externos.hallazgos:
+            h = Hallazgo(rule_id=e["rule_id"], resource_uid=resource_uid(e["resource_id"]), account_uid=account_uid(e["subscription"]),
+                         severity=e["severity"], details=e["details"])
+            hallazgos[(h.rule_id, h.resource_uid)] = h
+        return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia, reglas_externas=externos.reglas,
+                                  fuentes_sin_evidencia=frozenset(externos.fuentes_sin_evidencia))
+
+    def _externos(self, subs: List[str]):
+        """Defender for Cloud y Azure Policy desde Resource Graph (plan 15, A4)."""
+        from app.providers.azure import externos
+
+        azure = self._inventory.azure
+
+        def definicion(definicion_id: str) -> Optional[Dict[str, Any]]:
+            """Nombre y descripción de una definición de Policy (integrada o propia); None si no se puede leer."""
+            import requests
+
+            try:
+                token = azure.azure_credentials.get_token("https://management.azure.com/.default").token
+                r = requests.get(f"https://management.azure.com{definicion_id}", params={"api-version": "2023-04-01"},
+                                 headers={"Authorization": f"Bearer {token}"}, timeout=20)
+                return (r.json().get("properties") or {}) if r.status_code == 200 else None
+            except Exception:  # noqa: BLE001 — sin nombre legible, el hallazgo entra igual con su referencia
+                return None
+
+        return externos.leer(config.HALLAZGOS_EXTERNOS,
+                             lambda kql: azure.query_azure_resource_graph(kql, bypass_cache=True, subscriptions=subs, raise_errors=True),
+                             definicion)
 
     # ------------------------------------------------------------ IaC y actividad
 

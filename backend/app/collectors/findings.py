@@ -18,7 +18,7 @@ recurso" (en Azure, la regla de seguridad concreta de un NSG) y que reglas no
 pudo evaluar: el recolector no sabe de que nube vienen.
 """
 
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
@@ -33,16 +33,22 @@ ACTOR = "recolector"
 ACTIVOS = ("abierto", "asumido", "aceptado")
 
 
-def _sincronizar_reglas(session: Session) -> None:
-    """El catalogo (app/compliance/catalog.py) es la fuente de verdad de `rules`."""
+def _sincronizar_reglas(session: Session, externas: Optional[Dict[str, Dict]] = None) -> None:
+    """
+    El catalogo (app/compliance/catalog.py) es la fuente de verdad de `rules`; las reglas de Defender for Cloud y Azure
+    Policy (plan 15, A4) las describe su fuente en cada recolección.
+    """
     existentes = {r.id: r for r in session.scalars(select(Rule))}
-    for regla in REGLAS.values():
-        campos = dict(capability=regla.capability, title=regla.title, severity_default=regla.severity_default,
-                      remediation=regla.remediation, description=regla.description, detection=regla.detection,
-                      frameworks=frameworks_json(regla), reference_urls=list(regla.references))
-        fila = existentes.get(regla.id)
+    propias = {regla.id: dict(capability=regla.capability, title=regla.title, severity_default=regla.severity_default,
+                              remediation=regla.remediation, description=regla.description, detection=regla.detection,
+                              frameworks=frameworks_json(regla), reference_urls=list(regla.references)) for regla in REGLAS.values()}
+    de_fuera = {rid: {**{k: c.get(k) for k in ("capability", "title", "severity_default", "remediation", "description", "detection")},
+                      "title": str(c.get("title") or rid)[:300], "frameworks": {}, "reference_urls": []}
+                for rid, c in (externas or {}).items()}
+    for regla_id, campos in {**de_fuera, **propias}.items():
+        fila = existentes.get(regla_id)
         if fila is None:
-            session.add(Rule(id=regla.id, **campos))
+            session.add(Rule(id=regla_id, **campos))
         else:
             for campo, valor in campos.items():
                 setattr(fila, campo, valor)
@@ -70,15 +76,16 @@ def _insertar_nuevos(session: Session, nuevos: List[Tuple[str, str, Hallazgo]], 
 def recolectar(ctx: Contexto, session: Session) -> Resultado:
     momento = ctx.momento
     hoy = momento.date()
-    _sincronizar_reglas(session)
-
     resultado = ctx.proveedor.evaluar_reglas(ctx.cuentas_uid)
+    externas = dict(resultado.reglas_externas)
+    _sincronizar_reglas(session, externas)
     reglas_sin_evidencia = set(resultado.reglas_sin_evidencia)
+    fuentes_caidas = tuple(f"{f}:" for f in resultado.fuentes_sin_evidencia)
     desactivadas = set(ajustes.seccion("riesgo")["reglas_desactivadas"])
 
     detectados: Dict[Tuple[str, str], Hallazgo] = {}
     for h in resultado.hallazgos:
-        if h.rule_id in POR_ID and h.rule_id not in desactivadas:
+        if (h.rule_id in POR_ID or h.rule_id in externas) and h.rule_id not in desactivadas:
             detectados[(h.rule_id, h.resource_uid)] = h
 
     cuentas = ctx.cuentas_uid
@@ -122,7 +129,7 @@ def recolectar(ctx: Contexto, session: Session) -> Resultado:
             hallazgo.status, hallazgo.resolved_at = "resuelto", momento
             conteo["desactivados"] += 1
             continue
-        if hallazgo.rule_id in reglas_sin_evidencia:
+        if hallazgo.rule_id in reglas_sin_evidencia or hallazgo.rule_id.startswith(fuentes_caidas or ("\0",)):
             continue
         evento(hallazgo, "resuelto", hallazgo.status, "resuelto", "Ya no se detecta.")
         hallazgo.status, hallazgo.resolved_at = "resuelto", momento
@@ -135,6 +142,7 @@ def recolectar(ctx: Contexto, session: Session) -> Resultado:
         Finding.account_uid.in_(cuentas), Finding.status.in_(("abierto", "asumido"))))
     return Resultado(
         items=len(detectados),
-        status="parcial" if reglas_sin_evidencia else "ok",
-        detail={**conteo, "rules_without_evidence": sorted(reglas_sin_evidencia), "open": abiertos},
+        status="parcial" if reglas_sin_evidencia or fuentes_caidas else "ok",
+        detail={**conteo, "rules_without_evidence": sorted(reglas_sin_evidencia), "open": abiertos,
+                "external_rules": len(externas), "sources_without_evidence": sorted(resultado.fuentes_sin_evidencia)},
     )

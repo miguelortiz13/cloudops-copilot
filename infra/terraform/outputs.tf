@@ -101,3 +101,9 @@ output "alerts_ingest_token" {
   value       = random_password.alerts_ingest.result
   sensitive   = true
 }
+
+output "azure_monitor_webhook_url" {
+  description = "URL para el webhook (Common Alert Schema) de los action groups de Azure Monitor (plan 15, A4). Lleva el token de ingesta: es un secreto."
+  value       = "${module.api.url}/api/alerts/azure-monitor?token=${random_password.alerts_ingest.result}"
+  sensitive   = true
+}

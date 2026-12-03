@@ -16,6 +16,14 @@ Código: [`services/secops_service.py`](../../backend/app/services/secops_servic
 
 Cada hallazgo incluye una recomendación concreta. La severidad por **alcanzabilidad** evita marcar igual una regla abierta en un NSG huérfano que una que expone una VM con IP pública.
 
+### Defender for Cloud y Azure Policy (plan 15 · A4)
+
+Con `findings_external_sources = ["defender", "policy"]` en Terraform, el recolector suma a las reglas propias las **recomendaciones de Defender for Cloud** y los **recursos no conformes con Azure Policy**, leídos de Resource Graph para todas las suscripciones en una consulta ([`externos.py`](../../backend/app/providers/azure/externos.py)). Entran al mismo ciclo de vida (asumir, aceptar el riesgo con vencimiento, resolverse solos) con reglas `defender:<recomendación>` y `policy:<definición>`, con el nombre y la descripción de su fuente.
+
+- **Sin duplicar**: con las dos fuentes, los estados de la iniciativa de Defender (`SecurityCenterBuiltIn`) de una suscripción no entran por Policy si Defender devolvió recomendaciones de esa suscripción; sin Defender habilitado, entran por Policy. Las reglas propias que Defender cubra se apagan en *Plataforma → Ajustes → Riesgo*.
+- **Una fuente caída** no resuelve lo suyo: la recolección queda *parcial* y los hallazgos siguen abiertos.
+- Permisos: **Reader** (Policy) y **Security Reader** (Defender) en el *management group*.
+
 ## Exposición priorizada: severidad × dinero
 
 `/api/secops/exposure` cruza cada hallazgo con el gasto facturado del recurso expuesto. Sin ese cruce, una cuenta de almacenamiento pública de 2.000 USD/mes y una de 3 USD se ven igual de urgentes.

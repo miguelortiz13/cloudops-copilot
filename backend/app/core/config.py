@@ -95,6 +95,8 @@ TFSTATE_ACCOUNT = os.getenv("TFSTATE_ACCOUNT", "").strip()
 # Costos desde exportaciones FOCUS en un storage (plan 15, A3): https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>.
 # Vacío = la consulta de Cost Management por suscripción de siempre.
 COST_EXPORT_URL = os.getenv("COST_EXPORT_URL", "").strip()
+# Hallazgos de fuentes corporativas (plan 15, A4): "defender", "policy" o ambas separadas por coma. Vacío = solo las reglas propias.
+HALLAZGOS_EXTERNOS = [f.strip().lower() for f in os.getenv("HALLAZGOS_EXTERNOS", "").split(",") if f.strip()]
 TFSTATE_CONTAINER = os.getenv("TFSTATE_CONTAINER", "tfstate")
 # Admite varias cuentas: "cuenta1,cuenta2/otro-contenedor". Sin contenedor
 # explicito se usa TFSTATE_CONTAINER. Es lo normal cuando cada proyecto guarda

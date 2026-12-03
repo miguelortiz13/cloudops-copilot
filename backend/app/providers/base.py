@@ -130,6 +130,10 @@ class ResultadoSeguridad:
     hallazgos: List[Hallazgo]
     # Reglas que no se pudieron evaluar: sus hallazgos previos no se dan por resueltos.
     reglas_sin_evidencia: FrozenSet[str] = frozenset()
+    # Reglas de fuentes externas (Defender for Cloud, Azure Policy; plan 15, A4): id -> campos de la tabla rules.
+    reglas_externas: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    # Prefijos ("defender", "policy") cuya fuente no respondió: nada de ellos se da por resuelto.
+    fuentes_sin_evidencia: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)

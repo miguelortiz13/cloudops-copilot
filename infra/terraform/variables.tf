@@ -317,6 +317,17 @@ variable "cost_export_storage_account_id" {
   default     = ""
 }
 
+variable "findings_external_sources" {
+  description = "Fuentes de hallazgos ademas de las reglas propias (plan 15, A4): \"defender\" (Defender for Cloud) y/o \"policy\" (Azure Policy)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for f in var.findings_external_sources : contains(["defender", "policy"], f)])
+    error_message = "Solo \"defender\" y \"policy\"."
+  }
+}
+
 variable "inventory_cron" {
   description = "Inventario por hora, p. ej. \"30 * * * *\" (plan 15, A3). Vacio = solo el job diario. Evitar la hora del job diario."
   type        = string

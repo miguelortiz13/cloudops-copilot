@@ -35,24 +35,53 @@ def _iso(m):
     return m.isoformat() if m else None
 
 
+def _token_valido(authorization: str, token: Optional[str]) -> None:
+    esperado = os.getenv("ALERTS_INGEST_TOKEN", "")
+    if not esperado:
+        raise HTTPException(status_code=503, detail="La ingesta de alertas no está configurada (ALERTS_INGEST_TOKEN).")
+    ok = hmac.compare_digest(authorization.encode(), f"Bearer {esperado}".encode()) or (
+        token is not None and hmac.compare_digest(token.encode(), esperado.encode()))
+    if not ok:
+        raise HTTPException(status_code=401, detail="Token de ingesta inválido.")
+
+
+@router.post("/api/alerts/azure-monitor", status_code=202)
+async def azure_monitor(request: Request, tareas: BackgroundTasks, azure: AzureDep, token: Optional[str] = None,
+                        authorization: str = Header(default="")):
+    """
+    Webhook de un action group de Azure Monitor con el Common Alert Schema (plan 15, A4): alertas de métricas, logs y
+    Prometheus administrado entran como incidentes, igual que las de Alertmanager. Un action group no manda cabeceras
+    propias: el token de ingesta va en `?token=` (o en Authorization).
+    """
+    _token_valido(authorization, token)
+    cuerpo = await request.body()
+    if len(cuerpo) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Alerta demasiado grande.")
+    try:
+        payload, cluster = incidentes.de_azure_monitor(await request.json())
+    except (incidentes.AlertaInvalida, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return _ingresar(payload, cluster, "azure-monitor", tareas, azure)
+
+
 @router.post("/api/alerts/alertmanager", status_code=202)
 async def alertmanager(request: Request, tareas: BackgroundTasks, azure: AzureDep, cluster: Optional[str] = None,
                        authorization: str = Header(default="")):
     """Webhook de Alertmanager (`webhook_configs`). `cluster`: el clúster de las alertas (como lo conoce la plataforma)."""
-    esperado = os.getenv("ALERTS_INGEST_TOKEN", "")
-    if not esperado:
-        raise HTTPException(status_code=503, detail="La ingesta de alertas no está configurada (ALERTS_INGEST_TOKEN).")
-    if not hmac.compare_digest(authorization.encode(), f"Bearer {esperado}".encode()):
-        raise HTTPException(status_code=401, detail="Token de ingesta inválido.")
+    _token_valido(authorization, None)
     cuerpo = await request.body()
     if len(cuerpo) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Alerta demasiado grande.")
     if cluster is not None and (len(cluster) > 60 or not cluster.replace("-", "").isalnum()):
         raise HTTPException(status_code=400, detail="Nombre de clúster inválido.")
+    return _ingresar(await request.json(), cluster, "alertmanager", tareas, azure)
+
+
+def _ingresar(payload, cluster: Optional[str], fuente: str, tareas: BackgroundTasks, azure):
     if not db.is_configured():
-        raise HTTPException(status_code=503, detail="Sin base de datos: Alertmanager reintentará.")
+        raise HTTPException(status_code=503, detail="Sin base de datos: la fuente reintentará.")
     try:
-        incidente, accion = incidentes.ingresar_alertmanager(await request.json(), cluster)
+        incidente, accion = incidentes.ingresar_alertmanager(payload, cluster, fuente=fuente)
     except (incidentes.AlertaInvalida, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except db.DatabaseUnavailable as exc:

@@ -154,6 +154,16 @@ Qué cambió:
 
 **No se partió el job diario en jobs paralelos por lote (L5)**: con Resource Graph y exportaciones la recolección no depende del número de suscripciones y tarda minutos; se revisa si el piloto lo pide.
 
+## Resultado de la A4 (3-dic-2026)
+
+**Aceptación cumplida**: hallazgos y alertas que la empresa ya tiene entran sin reglas duplicadas.
+
+- **Azure Policy y Defender for Cloud como hallazgos** (L8): `findings_external_sources` en Terraform. Probado contra una suscripción real: **36 recursos no conformes, 30 reglas con su nombre** ("Microsoft Defender for Storage should be enabled"…). Las dos consultas KQL se validaron contra Resource Graph; Defender no estaba habilitado en esa suscripción, así que su lectura se probó con datos simulados.
+- **Duplicados**: la iniciativa de Defender no entra por Policy si Defender ya reporta esa suscripción. El primer intento la descartaba siempre y, en la suscripción real (sin Defender), perdía los 36: se corrigió por suscripción.
+- **Azure Monitor como incidentes** (L9): `POST /api/alerts/azure-monitor` con el Common Alert Schema, la misma ingesta que Alertmanager; URL con token en `terraform output azure_monitor_webhook_url`.
+
+**Pendiente**: consultas PromQL al Azure Monitor workspace para el diagnóstico (hoy el diagnóstico usa el agente de Kubernetes), y mover el diagnóstico a una cola si el volumen de alertas lo pide.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.

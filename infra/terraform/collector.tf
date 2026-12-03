@@ -87,7 +87,11 @@ module "collector" {
 
 locals {
   # Costos desde exportaciones FOCUS (app/providers/azure/exportaciones.py) en lugar de consultar suscripcion por suscripcion.
-  cost_export_env = var.cost_export_url != "" ? { COST_EXPORT_URL = var.cost_export_url } : {}
+  cost_export_env = merge(
+    var.cost_export_url != "" ? { COST_EXPORT_URL = var.cost_export_url } : {},
+    # Hallazgos de Defender for Cloud y Azure Policy (plan 15, A4); la identidad necesita Reader (y Security Reader para Defender).
+    length(var.findings_external_sources) > 0 ? { HALLAZGOS_EXTERNOS = join(",", var.findings_external_sources) } : {},
+  )
 }
 
 # Leer las exportaciones con la identidad del API y los jobs (solo lectura de blobs de esa cuenta).
