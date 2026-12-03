@@ -104,3 +104,15 @@ def test_validaciones_y_rutas():
         assert c.get("/api/activos/servicios/tienda-en-linea").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_el_listado_se_reusa_un_minuto_y_guardar_lo_renueva(monkeypatch):
+    """Plan 15, A2: la evaluación de todos los servicios no se repite por visita, pero un cambio se ve al instante."""
+    catalogo.guardar(TIENDA, "ana@x")
+    llamadas = []
+    original = catalogo._listar
+    monkeypatch.setattr(catalogo, "_listar", lambda alcance=None: llamadas.append(alcance) or original(alcance))
+    primero = catalogo.listar()
+    assert catalogo.listar() is primero and len(llamadas) == 1
+    catalogo.guardar({"name": "Boutique", "cluster": "lab", "namespace": "boutique"}, "ana@x")
+    assert {x["slug"] for x in catalogo.listar()["items"]} == {"tienda-en-linea", "boutique"} and len(llamadas) == 2

@@ -167,9 +167,10 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/incidents/3': () => ({ ...fx.incidentDetail, id: 3 }),
     'GET /api/secops/exposure': () => fx.riskExposure,
     'POST /api/iac/terraform-coverage': () => fx.terraformCoverage,
-    'GET /api/findings': () => hallazgos,
+    // Filtran y paginan como el API (plan 15, A2), sobre los datos que cambian los POST de abajo.
+    'GET /api/findings': (req) => fx.servirHallazgos(req.url(), hallazgos),
     'GET /api/compliance': () => fx.complianceStatus(),
-    'GET /api/compliance/assets': () => activos,
+    'GET /api/compliance/assets': (req) => fx.servirActivos(req.url(), activos),
     'GET /api/compliance/assets/export': () => new Respuesta(200, 'Activo,Clasificación\nkv-pagos-prod,Confidencial\n'),
     'GET /api/admin/database': () => (role === 'administrador' ? fx.adminDatabase : new Respuesta(403, { detail: 'Requiere administrador.' })),
     'GET /api/admin/audit': () => (role === 'administrador' ? auditoria : new Respuesta(403, { detail: 'Requiere administrador.' })),

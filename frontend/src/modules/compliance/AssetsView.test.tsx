@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { classifiedAssets, manyAssets } from '../../test/fixtures';
+import { classifiedAssets, manyAssets, servirActivos } from '../../test/fixtures';
 import { renderWithApp } from '../../test/render';
 import type { ClassifiedAsset } from '../../lib/types';
 
@@ -16,7 +16,8 @@ function abrir(nombre: string) {
 
 describe('Clasificación de activos', () => {
   beforeEach(() => {
-    api.get.mockResolvedValue(classifiedAssets());
+    // El servidor filtra, busca y pagina (plan 15, A2): el falso hace lo mismo que el API.
+    api.get.mockImplementation(async (path: string) => servirActivos(path));
     api.post.mockReset();
     api.download.mockReset();
   });
@@ -24,7 +25,7 @@ describe('Clasificación de activos', () => {
   it('resume la clasificación y ordena por criticidad', async () => {
     renderWithApp(<AssetsView onGo={vi.fn()} />);
     expect(await screen.findByText('kv-pagos-prod')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/compliance/assets');
+    expect(api.get).toHaveBeenCalledWith('/api/compliance/assets?filtro=todos&pagina=1&por_pagina=50');
     const filas = screen.getAllByRole('row').slice(1);
     expect(within(filas[0]).getByText('kv-pagos-prod')).toBeInTheDocument();
     expect(within(filas[0]).getByText('3 · 3 · 3')).toBeInTheDocument();
@@ -37,29 +38,30 @@ describe('Clasificación de activos', () => {
     const { user } = renderWithApp(<AssetsView onGo={vi.fn()} />);
     await screen.findByText('kv-pagos-prod');
     await user.click(screen.getByRole('radio', { name: 'Sin custodio' }));
-    expect(screen.getAllByRole('row').slice(1).map((r) => r.querySelector('.primary-cell')?.textContent))
-      .toEqual(['nsg-pagos-prod', 'app-web-dev']);
+    await waitFor(() => expect(screen.getAllByRole('row').slice(1).map((r) => r.querySelector('.primary-cell')?.textContent))
+      .toEqual(['nsg-pagos-prod', 'app-web-dev']));
 
     await user.click(screen.getByRole('radio', { name: 'Todos' }));
     await user.type(screen.getByPlaceholderText(/Buscar/), 'EQUIPO-WEB');
-    expect(screen.getAllByRole('row')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
     expect(screen.getByText('stwebdev01')).toBeInTheDocument();
 
     await user.clear(screen.getByPlaceholderText(/Buscar/));
     await user.type(screen.getByPlaceholderText(/Buscar/), 'no-existe');
-    expect(screen.getByText('Ningún activo coincide.')).toBeInTheDocument();
+    expect(await screen.findByText('Ningún activo coincide.')).toBeInTheDocument();
   });
 
   it('pagina de 50 en 50 y vuelve a la primera página al filtrar', async () => {
-    api.get.mockResolvedValue(classifiedAssets(manyAssets(70)));
+    api.get.mockImplementation(async (path: string) => servirActivos(path, classifiedAssets(manyAssets(70))));
     const { user } = renderWithApp(<AssetsView onGo={vi.fn()} />);
     await screen.findByText('kv-pagos-prod');
     expect(screen.getByText('1–50 de 75')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
-    expect(screen.getByText('51–75 de 75')).toBeInTheDocument();
+    expect(await screen.findByText('51–75 de 75')).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText(/Buscar/), 'lote-07');
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(2));
     expect(screen.queryByRole('button', { name: 'Siguiente' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(api.get).toHaveBeenLastCalledWith('/api/compliance/assets?filtro=todos&pagina=1&por_pagina=50&q=lote-07');
   });
 
   it('un operador clasifica a mano: exige motivo y envía la tríada elegida', async () => {

@@ -261,6 +261,13 @@ def test_endpoints_de_cumplimiento():
     cliente = TestClient(app)
     assert {f["id"] for f in cliente.get("/api/compliance").json()["frameworks"]} == {catalog.CIS, catalog.ISO}
     assert cliente.get("/api/compliance/assets").json()["stats"]["total"] == 3
+    # Plan 15, A2: filtro, búsqueda y página en el servidor; las cifras son del alcance, no de la página.
+    pagina = cliente.get("/api/compliance/assets", params={"por_pagina": 1, "pagina": 2}).json()
+    assert (len(pagina["items"]), pagina["total"], pagina["stats"]["total"], pagina["page"]) == (1, 3, 3, 2)
+    vm = cliente.get("/api/compliance/assets", params={"q": "vm"}).json()
+    assert vm["total"] >= 1 and all("vm" in (a["name"] + a["type"]).lower() for a in vm["items"])
+    otra = cliente.get("/api/compliance/assets", params={"accounts": "azure:sub/otra"}).json()
+    assert (otra["total"], otra["stats"]["total"]) == (0, 0)
 
     csv = cliente.get("/api/compliance/assets/export")
     assert csv.headers["content-type"].startswith("text/csv")

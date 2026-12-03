@@ -28,16 +28,19 @@ describe('Inventario multinube', () => {
     expect(within(fila).getByTitle('Sin dato de costos para esta cuenta')).toHaveTextContent('—');
   });
 
-  it('con el filtro recalcula la nube elegida a medias y exporta solo lo filtrado', async () => {
+  it('con el filtro pide al servidor solo esas cuentas y exporta solo lo filtrado', async () => {
+    // El servidor ya filtra y rehace la tarjeta de la nube elegida a medias (plan 15, A2).
     const datos = inventoryReport();
-    datos.resources = [
-      { uid: 'r1', provider: 'azure', account_uid: `azure:sub/${SUB_PROD}`, account: 'Producción (demo)', name: 'kv', type: 'secrets.vault', region: 'eastus2', cost_30d: 3, in_iac: true },
-      { uid: 'r2', provider: 'azure', account_uid: `azure:sub/${SUB_LAB}`, account: 'Laboratorio (demo)', name: 'st', type: 'storage.account', region: 'eastus2', cost_30d: null, in_iac: false },
-    ];
-    api.get.mockResolvedValue(datos);
+    const azure = datos.providers.find((p) => p.name === 'azure')!;
+    api.get.mockResolvedValue({
+      ...datos, accounts: datos.accounts.filter((c) => c.uid === `azure:sub/${SUB_PROD}`),
+      providers: [{ ...azure, accounts: 1, resources: 1, by_type: [{ key: 'secrets.vault', count: 1 }] }],
+    });
     const solo = [`azure:sub/${SUB_PROD}`];
-    const { user } = renderWithApp(<InventoryReport />, { state: { accountScope: solo, inScope: (u) => solo.includes(u ?? '') } });
+    const { user } = renderWithApp(<InventoryReport />, { state: { accountScope: solo, accountKey: solo.join(','), inScope: (u) => solo.includes(u ?? '') } });
     await screen.findByText('Producción (demo)');
+    expect(api.get).toHaveBeenCalledWith(`/api/inventory/report?accounts=${encodeURIComponent(solo[0])}`);
+    expect(screen.queryByText(`${SUB_LAB}`)).not.toBeInTheDocument();
     expect(screen.queryByText('Laboratorio (demo)')).not.toBeInTheDocument();
     expect(screen.queryByText('Amazon Web Services')).not.toBeInTheDocument();
     // La tarjeta de Azure cuenta solo la suscripción elegida.

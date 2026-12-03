@@ -350,7 +350,12 @@ export interface ManagedFinding {
 
 export interface ManagedFindings {
   available: boolean;
+  /** La página pedida; `total` es lo que cumple el filtro (plan 15, A2: se filtra y pagina en el servidor). */
   items: ManagedFinding[];
+  total?: number;
+  page?: number;
+  per_page?: number;
+  expiring_soon?: number;
   by_status: Partial<Record<FindingStatus, number>>;
   collected_at: string | null;
   source?: 'cache' | 'database';
@@ -488,7 +493,11 @@ export interface ClassifiedAsset {
 
 export interface ClassifiedAssets {
   available: boolean;
+  /** La página pedida; `total` es lo que cumple el filtro y la búsqueda (plan 15, A2). */
   items: ClassifiedAsset[];
+  total?: number;
+  page?: number;
+  per_page?: number;
   stats: {
     total: number;
     classified: number;
@@ -597,11 +606,8 @@ export interface InventoryReport {
   cost_days: number;
   cost_until: string | null;
   providers: InventoryReportProvider[];
+  /** Solo las cuentas del filtro; los recursos ya no vienen (plan 15, A2): están en Activos → Recursos y en el CSV. */
   accounts: InventoryReportAccount[];
-  resources: {
-    uid: string; provider: string; account_uid: string; account: string; name: string; type: string;
-    region: string | null; cost_30d: number | null; in_iac: boolean | null;
-  }[];
 }
 
 // ---------------------------------------------------------------- Filtro del panel: cuentas de todas las nubes

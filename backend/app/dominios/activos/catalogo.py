@@ -63,6 +63,13 @@ def _limpios(datos: Dict[str, Any]) -> Dict[str, Optional[str]]:
 
 def guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> str:
     """Crea (sin `slug`) o cambia un servicio. Devuelve su slug, que no cambia al renombrarlo."""
+    try:
+        return _guardar(datos, actor, slug)
+    finally:
+        _listados.clear()  # después de confirmar: el listado de antes ya no vale
+
+
+def _guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> str:
     d, ahora = _limpios(datos), datetime.now(timezone.utc)
     with db.session_scope() as s:
         if slug is None:
@@ -81,6 +88,13 @@ def guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> st
 
 
 def borrar(slug: str) -> None:
+    try:
+        _borrar(slug)
+    finally:
+        _listados.clear()
+
+
+def _borrar(slug: str) -> None:
     with db.session_scope() as s:
         fila = s.scalar(select(Service).where(Service.slug == slug))
         if fila is None:
@@ -95,10 +109,15 @@ _cache: Optional[Tuple[float, Dict[str, Any]]] = None
 _lock = threading.Lock()
 
 
+_listados: Dict[Any, Tuple[float, Dict[str, Any]]] = {}
+_lock_listados = threading.Lock()
+
+
 def _olvidar() -> None:
     global _cache
     with _lock:
         _cache = None
+        _listados.clear()
 
 
 def _datos(s) -> Dict[str, Any]:
@@ -220,7 +239,20 @@ def _publico(e: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def listar(alcance=None) -> Dict[str, Any]:
-    """Los servicios con su puntaje y lo que se ve en la nube sin servicio (para un equipo, solo sus servicios)."""
+    """
+    Los servicios con su puntaje y lo que se ve en la nube sin servicio (para un equipo, solo sus servicios).
+    Evaluados una vez por minuto y por alcance (plan 15, A2): con 15.000 recursos cada evaluación son ~350 ms de CPU.
+    """
+    with _lock_listados:  # al vencer, una visita lo recalcula y las demás esperan y lo reusan
+        guardado = _listados.get(alcance)
+        if guardado is not None and time.monotonic() - guardado[0] <= CACHE_S:
+            return guardado[1]
+        resultado = _listar(alcance)
+        _listados[alcance] = (time.monotonic(), resultado)
+        return resultado
+
+
+def _listar(alcance=None) -> Dict[str, Any]:
     with db.session_scope() as s:
         datos = _datos(s)
         filas = [f for f in s.scalars(select(Service).order_by(Service.name)) if alcance is None or _visible(f, alcance)]
