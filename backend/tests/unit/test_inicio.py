@@ -127,3 +127,15 @@ def test_la_ia_prioriza_con_el_detalle_y_recuerda_la_respuesta(monkeypatch):
         app.dependency_overrides.clear()
         llm.reiniciar(None)
         limits.reiniciar()
+
+
+def test_un_hallazgo_sin_responsable_en_un_recurso_con_mi_correo_en_owner_es_mio():
+    """El filtro en SQL (plan 15, D2) no deja afuera la tag Owner, sin importar mayúsculas, ni trae la de otro."""
+    with db.session_scope() as s:
+        for n, dueno in ((7, "ANA@contoso.example"), (8, "otro@x"), (9, "ana@contoso.example.otro")):
+            s.add(Resource(uid=f"azure:o{n}", provider="azure", account_uid="azure:sub/1", name=f"o{n}", native_type="x",
+                           tags={"Owner": dueno}, first_seen=AHORA, last_seen=AHORA))
+            s.add(Finding(id=n, rule_id="storage.public", resource_uid=f"azure:o{n}", account_uid="azure:sub/1", severity="alta",
+                          first_seen=AHORA, last_seen=AHORA))
+    propios = [i["title"] for i in servicio.pendientes(YO, AHORA) if "tag Owner" in i["why"]]
+    assert propios == ["Acceso público · o7"]
