@@ -112,6 +112,25 @@ Detalle en [`a0-despues-d1-d2-sqlserver.md`](../perf/a0-despues-d1-d2-sqlserver.
 - *Cachés por réplica* (catálogo 60 s, accesos temporales 60 s, membresía de Entra ID 10 min): un cambio tarda hasta ese tiempo en verse en otra réplica.
 - *Diagnóstico de incidentes* sigue en el proceso del API tras responder: con `api_min_replicas ≥ 2` el riesgo de perderlo baja (ya no escala a cero); moverlo a una cola queda para A4, junto con las alertas de Azure Monitor.
 
+## Resultado de la A2 (3-dic-2026)
+
+**Aceptación cumplida** con 15.000 recursos en SQL Server y 10 usuarios concurrentes ([`a2-sqlserver-15000-final.md`](../perf/a2-sqlserver-15000-final.md)):
+
+| p95 | Antes de A2 | Después |
+|---|---|---|
+| *Recursos* | 1,7 s | **0,27 s** |
+| *Servicios* | 3,7 s | **0,13 s** |
+| *Hallazgos* | 6,1 s (2,6 MB) | **0,23 s** (97 KB) |
+| *Informe de inventario* | 7,3 s (8,9 MB) | 0,08 s (13 KB) |
+| *Activos clasificados* | 10,1 s (9,8 MB) | 1,6 s (34 KB) |
+| Memoria del API tras la carga | 576 MB | 322 MB |
+
+Qué cambió: cada vista del modelo de lectura se parsea **una vez por recolección** (antes, por petición, 10 MB desde el File Share); *Hallazgos* y *Activos clasificados* se **filtran y paginan en el servidor** con las cifras del alcance; el *Informe de inventario* ya no manda la lista de recursos; *Servicios* reusa el listado evaluado 60 s por alcance.
+
+*Activos clasificados*: aislado responde en 60–90 ms con 10 concurrentes (también tras cargar todas las vistas y tras la fase en frío); el 1,6 s de la corrida completa no se reprodujo. Queda a observar en el piloto (A8).
+
+Se decidió **no** mover estas lecturas a consultas SQL: con la vista precalculada en memoria, filtrar 15.000 elementos cuesta milisegundos y no despierta la base. SQL vuelve a ser la opción si un tenant supera ~100.000 recursos (memoria por réplica).
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.
