@@ -13,7 +13,7 @@
 # los cambios de infraestructura se siguen aplicando con `terraform apply`.
 
 module "deploy_identity" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/user-assigned-identity?ref=v0.3.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/user-assigned-identity?ref=v0.4.0"
 
   name                = "id-${local.base}-deploy"
   resource_group_name = module.rg.name
