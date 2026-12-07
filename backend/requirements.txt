@@ -1,8 +1,8 @@
-fastapi==0.165.0
-uvicorn==0.54.0
+fastapi==0.165.1
+uvicorn==0.55.0
 openpyxl==3.1.5
 # Modelos de lenguaje (app/llm); reemplaza a google-generativeai, sin soporte
-google-genai==3.6.1
+google-genai==3.7.0
 python-dotenv==1.2.4
 pydantic==2.14.4
 # Base de datos (app/db): Azure SQL con Entra ID, migraciones con Alembic
