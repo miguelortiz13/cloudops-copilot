@@ -1412,3 +1412,16 @@ code,
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* Asistente de solicitudes: pasos y tarjetas que se eligen */
+.pasos { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
+.pasos li { color: var(--text-secondary, #667085); font-size: 13px; }
+.pasos li[aria-current='step'] { color: var(--accent); font-weight: 600; }
+.pasos li + li::before { content: '›'; margin-right: 8px; color: var(--border-strong); }
+.opciones { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.opcion { text-align: left; background: transparent; color: inherit; font: inherit; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.opcion:hover:not(:disabled) { border-color: var(--border-strong); }
+.opcion[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.opcion:disabled { opacity: .5; cursor: not-allowed; }
+.opcion ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.field-error { color: var(--critical, #b42318); font-size: 12px; }

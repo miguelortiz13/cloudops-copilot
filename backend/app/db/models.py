@@ -349,6 +349,8 @@ class GoldenPathRequest(Base):
     project: Mapped[str] = mapped_column(Unicode(120), index=True)
     name: Mapped[str] = mapped_column(String(20))
     size_gb: Mapped[Optional[int]] = mapped_column()
+    tier: Mapped[Optional[str]] = mapped_column(String(1))  # S, M o L (null = S, solicitudes anteriores al asistente)
+    connection: Mapped[Optional[str]] = mapped_column(String(80))  # servicio del proyecto o module.<x>.principal_id
     reason: Mapped[str] = mapped_column(Unicode(500))
     status: Mapped[str] = mapped_column(String(20))  # creando, abierto, fusionado, cerrado o error
     requested_by: Mapped[str] = mapped_column(Unicode(320))

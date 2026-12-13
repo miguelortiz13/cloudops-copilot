@@ -158,6 +158,8 @@ class Pedido(BaseModel):
     project: str = Field(max_length=120)
     name: str = Field(max_length=30)
     size_gb: Optional[int] = None
+    tier: str = Field(default="S", pattern="^[SML]$")
+    connection: Optional[str] = Field(default=None, max_length=80)
     reason: str = Field(min_length=5, max_length=500)
     cost_usd: Optional[float] = None
 
@@ -176,11 +178,12 @@ def ver_golden_paths(usuario: Usuario = requiere("lector")):
 
 
 @router.get("/api/activos/golden-paths/vista")
-def vista_golden_path(path: str, project: str, name: str, size_gb: Optional[int] = None, usuario: Usuario = requiere("lector")):
-    """El Terraform que se propondría, con sus guardrails. No escribe nada."""
+def vista_golden_path(path: str, project: str, name: str, size_gb: Optional[int] = None, tier: str = "S",
+                      connection: Optional[str] = None, usuario: Usuario = requiere("lector")):
+    """Lo que se crearía: recursos, costo, guardrails, cupo, quién lo aprueba, cómo usarlo y el Terraform. No escribe nada."""
     _exigir_proyecto(usuario, project)
     try:
-        return golden_paths.generar(path, project, name, size_gb, None, usuario.actor)
+        return solicitudes.previsualizar(usuario, path, project, name, size_gb, tier, connection)
     except golden_paths.PedidoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -220,7 +223,7 @@ def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
     if body.kind == "complemento" and not golden_paths.cliente(repo).configurado():
         raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
     return _flujo(lambda: solicitudes.crear(usuario, body.kind, body.project, body.name, body.reason.strip(), body.path, body.size_gb,
-                                            body.cost_usd))
+                                            body.cost_usd, body.tier, body.connection))
 
 
 @router.get("/api/activos/golden-paths/{id_}")
