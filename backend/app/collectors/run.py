@@ -250,6 +250,8 @@ def main(argv: List[str] = None) -> int:
     parser = argparse.ArgumentParser(description="Recolectores de CloudOps Copilot")
     parser.add_argument("--only", default="", help="Recolectores separados por coma: " + ",".join(RECOLECTORES))
     parser.add_argument("--skip-migrations", action="store_true")
+    # El CD lo corre con la imagen nueva antes de desplegar el API: el código no llega antes que su esquema.
+    parser.add_argument("--solo-migrar", action="store_true", help="Aplica las migraciones y termina, sin recolectar")
     args = parser.parse_args(argv)
     from app.core import ajustes
     ajustes.aplicar_a_config()  # tags y topes del modelo guardados en Plataforma → Ajustes
@@ -272,6 +274,9 @@ def main(argv: List[str] = None) -> int:
     db.connect(ESPERA_BASE_SEGUNDOS).close()
     if not args.skip_migrations:
         migrar()
+    if args.solo_migrar:
+        print("[recolector] Migraciones aplicadas; no se recolecta (--solo-migrar).")
+        return 0
 
     ctx = construir_contexto()
     print(f"[recolector] {len(ctx.subscription_ids)} suscripcion(es): {', '.join(elegidos)}")

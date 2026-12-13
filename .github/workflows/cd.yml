@@ -53,9 +53,53 @@ jobs:
     with:
       image-ref: ${{ needs.image.outputs.ref }}
 
+  # El esquema antes que el código: el job, con la imagen nueva y --solo-migrar, aplica las migraciones; si fallan, el
+  # API no se despliega. Sin esto la versión nueva corría contra el esquema viejo hasta el job diario (13-dic: 500 en
+  # Servicios y en los tokens MCP).
+  migrate:
+    name: Migrar la base
+    needs: [image, sign]
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Aplicar las migraciones con la imagen nueva
+        env:
+          JOB: ${{ vars.CONTAINER_APP_JOB }}
+          RG: ${{ vars.RESOURCE_GROUP }}
+          IMAGE: ${{ needs.image.outputs.image }}:${{ needs.image.outputs.tag }}
+        run: |
+          # `az containerapp job start --image/--env-vars` arma un contenedor nuevo SOLO con lo que se le pasa (perdería
+          # la base y los secretos): se parte de la plantilla del job y se cambian solo la imagen y el comando.
+          id=$(az containerapp job show --name "$JOB" --resource-group "$RG" --query id -o tsv)
+          az containerapp job show --name "$JOB" --resource-group "$RG" --query "properties.template.containers" -o json \
+            | jq --arg img "$IMAGE" '{containers: [.[0] | .image = $img | .command = ["python"]
+                                      | .args = ["-m", "app.collectors.run", "--solo-migrar"] | del(.volumeMounts)]}' > plantilla.json
+          ejecucion=$(az rest --method post --url "https://management.azure.com${id}/start?api-version=2024-03-01" \
+            --body @plantilla.json --query name -o tsv)
+          echo "Ejecución: $ejecucion"
+          for _ in $(seq 1 60); do
+            estado=$(az containerapp job execution show --name "$JOB" --resource-group "$RG" \
+              --job-execution-name "$ejecucion" --query properties.status -o tsv)
+            case "$estado" in
+              Succeeded) echo "Migraciones aplicadas."; exit 0 ;;
+              Failed|Stopped|Degraded) echo "::error::La migración terminó en $estado: el API no se despliega."; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::La migración no terminó en 15 minutos."; exit 1
+
   api:
     name: Desplegar el API en dev
-    needs: [image, sign]
+    needs: [image, sign, migrate]
     uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-container-app.yml@v0.4.0
     permissions:
       contents: read
