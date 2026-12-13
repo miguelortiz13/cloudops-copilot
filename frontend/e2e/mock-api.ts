@@ -54,7 +54,7 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/inventory/health': () => ({ azureConnected: true }),
     'GET /api/inventory/subscriptions': () => fx.subscriptions,
     'GET /api/accounts': () => fx.cloudAccounts,
-    'GET /api/activos/golden-paths': () => ({ configured: false, paths: [], projects: [], sizes_gb: [], items: [] }),
+    'GET /api/activos/golden-paths': () => ({ configured: false, paths: [], projects: [], sizes_gb: [], items: [], tiers: {}, policy: { auto_max_usd: 5, max_usd: 200, l_reason_min: 40, max_open: 3 } }),
     'GET /api/accesos': () => ({ configured: true, enabled: true, approver: false, profiles: [], hours: [1, 4, 8, 24, 72], items: [] }),
     'GET /api/accesos/revision': () => ({ configured: true, quarter: '2026-T4', graph_error: null, profiles: [] }),
     'POST /api/inventory/summary': () => fx.inventorySummary,

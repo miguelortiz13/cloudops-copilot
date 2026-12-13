@@ -21,6 +21,45 @@ Cada pedido es una **solicitud** que revisa el administrador antes de que salga 
 - **Línea de tiempo** por solicitud: cada transición y cada comentario con quién y cuándo; todo va también a la auditoría (`solicitud.*`).
 - **Avisos**: en el canal (dominio plataforma, que llega también al canal del área de plataforma) al pedir, reenviar, comentar, pedir cambios, rechazar y abrir el PR; en *Mis pendientes*, lo que espera tu revisión (más urgente después de 2 días) o falló, y al equipo lo que le pidieron corregir.
 
+## Asistente de solicitud
+
+*Activos → Pedir infraestructura → Del catálogo* guía en cuatro pasos y valida cada uno antes de avanzar:
+
+1. **Qué necesitas**: tarjetas con lo que incluye cada recurso, el costo desde y cuántos niveles tiene. Solo aparecen los que el proyecto admite (el servicio necesita su entorno de Container Apps).
+2. **Dónde y cómo**: proyecto (con su entorno), nombre, tamaño (almacenamiento), nivel y, opcionalmente, el servicio del proyecto que lo va a usar.
+3. **Para qué**: el motivo que lee quien aprueba.
+4. **Revisión**: costo mensual, si se aprueba sola o la revisa plataforma, qué recursos se crean, cómo usarlos desde el código (Python, Node, .NET, con identidad administrada) y la tabla de controles. El Terraform queda plegado para quien quiera verlo.
+
+Tras aprobarse, el detalle de la solicitud conserva *Qué se crea y cómo usarlo*: las salidas de Terraform que dan los valores y los ejemplos de conexión.
+
+### Niveles
+
+| Recurso | S | M | L |
+|---|---|---|---|
+| Base de datos SQL | Gratis: 1 vCore, se pausa al agotar el cupo · USD 0 | Hasta 2 vCores, cobra el exceso · ≈ USD 20 | Hasta 4 vCores · ≈ USD 80 |
+| Almacenamiento | LRS, papelera 7 días · USD 0,02/GB | ZRS, papelera 14 días, versionado · USD 0,025/GB | GZRS, papelera 30 días, versionado · USD 0,045/GB |
+| Servicio | 0,25 vCPU, escala a cero · USD 0 | 0,5 vCPU, 1 a 3 réplicas · ≈ USD 40 | 1 vCPU, 2 a 5 réplicas · ≈ USD 155 |
+| Bóveda de secretos | Un solo nivel · centavos | — | — |
+
+Son opciones de los módulos de `terraform-modules-iac` v0.4.0 con precios de lista aproximados (tabla fija en `golden_paths.NIVELES`).
+
+### Validaciones
+
+| Regla | Dónde se ve | Qué pasa si no se cumple |
+|---|---|---|
+| Nombre de 3 a 10 minúsculas o números, empieza por letra | En vivo, paso 2 | No deja avanzar; el API responde 400 |
+| Nombre libre: no hay otra solicitud en curso con ese nombre y recurso | Revisión | Control "Nombre y cupo" en rojo; no se envía |
+| Cupo: hasta 3 solicitudes en curso por proyecto | Revisión | Igual que el anterior |
+| Nivel permitido por entorno: `dev` y `lab` S o M; `qa` y `prod` S, M o L | En vivo (tarjeta deshabilitada) y revisión | Control "Nivel permitido" en rojo; 400 al enviar |
+| Nivel L justificado: motivo de al menos 40 caracteres | En vivo, paso 3 | No deja avanzar; 400 al enviar |
+| Motivo de al menos 5 caracteres | En vivo, paso 3 | No deja avanzar |
+| Conexión: el servicio existe en el proyecto (solicitud con PR abierto o fusionado) | Revisión | Control "Conexión" en rojo; 400 al enviar |
+| Costo por solicitud hasta USD 200 al mes | Revisión | Control "Costo" en rojo; más que eso va por *Fuera del catálogo* |
+| Tags obligatorias, región del proyecto, módulos en versión fija, sin claves ni acceso anónimo, largo del nombre de la Container App | Revisión | Control en rojo |
+| Aprobación automática solo en `dev`, nivel S y hasta USD 5, o si lo pide un administrador | Revisión ("se aprueba sola" o "la revisa plataforma") | Va a revisión del administrador |
+
+Al conectar un recurso a un servicio, el PR incluye la asignación del rol de datos para la identidad del servicio (Storage Blob Data Contributor o Key Vault Secrets User; en la base, la identidad del servicio queda como administrador de Entra). El check del PR acepta solo esas asignaciones (`Storage Blob Data Contributor`, `Storage Blob Data Reader`, `Key Vault Secrets User`) y ningún otro `resource`.
+
 ## Cómo funciona
 
 1. El código sale de plantillas ([`golden_paths.py`](../../backend/app/dominios/activos/golden_paths.py)) con los módulos de `terraform-modules-iac` en una versión fija. Quien pide solo escribe un nombre corto validado; la IA no interviene.
