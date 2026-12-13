@@ -94,9 +94,9 @@ def _importar_archivo() -> None:
     global _importado
     if _importado:
         return
-    _importado = True
     previos = _leer_archivo()
     if not previos:
+        _importado = True
         return
     fecha = lambda v: datetime.fromisoformat(v) if v else None  # noqa: E731
     with db.session_scope() as s:
@@ -107,6 +107,8 @@ def _importar_archivo() -> None:
                                vence=fecha(t["vence"]), ultimo_uso=fecha(t.get("ultimo_uso")), revocado=t.get("revocado"),
                                perfil=t.get("perfil")))
     _ruta().replace(_ruta().with_suffix(".importado"))
+    # Recién aquí: si la tabla todavía no existía (migración pendiente) el próximo uso vuelve a intentar.
+    _importado = True
     print(f"[mcp] {len(previos)} token(s) importados de tokens.json a la base.")
 
 

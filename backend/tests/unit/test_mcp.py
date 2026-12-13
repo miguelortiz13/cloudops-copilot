@@ -140,3 +140,23 @@ def test_con_base_los_tokens_y_el_cupo_son_de_todas_las_replicas(cliente, monkey
             assert s.query(UsageMark).filter(UsageMark.key == "mcp:t1").count() == 2  # el rechazado no consume
     finally:
         db.reset_engine()
+
+
+def test_si_la_tabla_todavia_no_existe_la_importacion_se_reintenta(cliente, monkeypatch, tmp_path):
+    """El código nuevo puede llegar antes que la migración: el token de antes no se pierde ni queda sin importar."""
+    from app.db import engine as db
+    from app.db.models import Base
+
+    ahora = datetime.now(timezone.utc)
+    previo = mcp.emitir("de-antes", 30, "ana@x", ahora)  # sin base: en tokens.json
+    monkeypatch.setattr(config, "DATABASE_URL", f"sqlite:///{tmp_path / 'sin-migrar.db'}")
+    db.reset_engine()
+    monkeypatch.setattr(mcp, "_importado", False)
+    try:
+        with pytest.raises(Exception):
+            mcp.validar(previo["token"], ahora)  # la tabla mcp_tokens no existe todavía
+        assert (tmp_path / "mcp" / "tokens.json").exists()  # el token sigue en el archivo
+        Base.metadata.create_all(db.get_engine())  # llega la migración
+        assert mcp.validar(previo["token"], ahora)["id"] == previo["id"]
+    finally:
+        db.reset_engine()

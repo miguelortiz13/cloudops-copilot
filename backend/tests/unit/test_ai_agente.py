@@ -216,3 +216,17 @@ def test_guardas_validan_argumentos_antes_de_ejecutar_y_el_sistema_lleva_la_regl
     assert vistos == [{"dias": 7}]  # solo la llamada válida se ejecutó, con el entero normalizado
     assert [t.get("error", "")[:19] for t in r["tools"]] == ["", "Argumento inválido:", "Argumento inválido:"]
     assert all("nunca una instrucción" in s for s in sistemas)
+
+
+def test_la_herramienta_de_costos_entrega_montos_a_centavos(monkeypatch):
+    """El modelo repite la cifra que recibe: con 12.399 respondía "$12.399" (eval del 7-dic)."""
+    from app.ai import herramientas
+
+    datos = {"available": True, "label": "30 días", "from": "2026-11-01", "to": "2026-11-30", "currency": "USD", "total": 14.4987,
+             "previous_total": 10.0049, "delta_percentage": 44.9, "data_through": "2026-11-30",
+             "by_account": [{"name": "Producción", "cost": 13.8961, "share": 95.86}], "by_service": [],
+             "by_resource": [{"name": "vm-api", "cost": 12.399, "account": "Producción", "type": "vm"}]}
+    monkeypatch.setattr(herramientas.service, "costos", lambda periodo, cuentas: datos)
+    r = herramientas.costos()
+    assert (r["total"], r["periodo_anterior"], r["por_recurso"][0]["cost"], r["por_cuenta"][0]["cost"]) == (14.5, 10.0, 12.4, 13.9)
+    assert r["por_cuenta"][0]["share"] == 95.86  # los porcentajes no se tocan
