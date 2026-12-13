@@ -15,9 +15,12 @@ from app.core import config  # noqa: F401  (carga el .env antes que el resto)
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.core import ajustes
 from app.core.container import start_cost_warmer
+from app.db import engine as db
 from app.routers import (
     admin, chat, compliance, finops, history, iac, incidents, inventory, k8s, legacy, me, recommendations, secops, settings,
     sync, teams,
@@ -53,6 +56,15 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(db.DatabaseUnavailable)
+@app.exception_handler(PoolTimeout)
+async def _base_ocupada(request, exc):
+    """Base pausada o pool agotado (plan 15, D3): 503 con Retry-After, no un 500 genérico."""
+    print(f"[db] {type(exc).__name__} en {request.method} {request.url.path}: {str(exc)[:200]}")
+    return JSONResponse({"detail": "La base de datos está ocupada o reanudándose; reintenta en unos segundos."},
+                        status_code=503, headers={"Retry-After": "5"})
 
 app.middleware("http")(auth_middleware)
 

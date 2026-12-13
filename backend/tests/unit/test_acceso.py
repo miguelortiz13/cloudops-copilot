@@ -136,7 +136,7 @@ def test_un_equipo_solo_alcanza_sus_rutas_y_en_ninguna_ve_lo_ajeno(cliente):
         ("GET", "/api/me"), ("GET", "/api/accounts"), ("GET", "/api/inicio/pendientes"), ("POST", "/api/inicio/pendientes/priorizar"),
         ("GET", "/api/activos/recursos"), ("GET", "/api/activos/ficha"), ("POST", "/api/activos/ficha/explicacion"),
         ("GET", "/api/activos/golden-paths"), ("GET", "/api/activos/golden-paths/vista"), ("POST", "/api/activos/golden-paths"),
-        ("GET", "/api/activos/servicios"), ("GET", "/api/activos/servicios/nexpos"), ("GET", "/api/findings"),
+        ("GET", "/api/activos/servicios"), ("GET", "/api/activos/servicios/nexpos"), ("GET", "/api/activos/productos"), ("GET", "/api/findings"),
         ("GET", "/api/findings/1/events"), ("GET", "/api/incidents"), ("GET", "/api/incidents/1"), ("GET", "/api/incidents/stats"),
         ("POST", "/api/chat"), ("GET", "/api/accesos"), ("POST", "/api/accesos"),
         ("GET", "/api/accesos/revision"), ("POST", "/api/accesos/revision")}
@@ -395,3 +395,15 @@ def test_la_revision_trimestral_confirma_quien_tiene_que_y_nadie_lo_suyo(cliente
     revision._olvidar()
     assert "Graph respondió 403" in cliente.get("/api/accesos/revision", headers=cliente.como("admin")).json()["graph_error"]
     assert decidir("admin", "area:finops", "finops").status_code == 503
+
+
+def test_los_hallazgos_se_filtran_y_paginan_en_el_servidor(cliente):
+    """Plan 15, A2: conteos del alcance y del filtro de cuentas, items de la página."""
+    h = cliente.como("admin")
+    r = cliente.get("/api/findings", headers=h, params={"estado": "activos", "por_pagina": 2}).json()
+    assert (len(r["items"]), r["total"], r["by_status"], r["page"]) == (2, 3, {"abierto": 3}, 1)
+    assert len(cliente.get("/api/findings", headers=h, params={"estado": "activos", "por_pagina": 2, "pagina": 2}).json()["items"]) == 1
+    assert cliente.get("/api/findings", headers=h, params={"estado": "resuelto"}).json()["total"] == 0
+    solo = cliente.get("/api/findings", headers=h, params={"accounts": "azure:sub/2"}).json()
+    assert solo["total"] == 0 and solo["by_status"] == {}  # los tres hallazgos son de azure:sub/1
+    assert cliente.get("/api/findings", headers=h, params={"estado": "inventado"}).status_code == 422

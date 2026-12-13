@@ -223,3 +223,34 @@ def test_sin_kpis_queda_el_jsonl():
 
     r = fusionar_con_kpis({"points": [{"date": "2026-10-05", "totalResources": 30}]}, {"metrics": {}})
     assert r["pointCount"] == 1 and r["available"] is False and r["source"] == "jsonl"
+
+
+def test_la_vista_se_parsea_una_vez_por_recoleccion(tmp_path, monkeypatch):
+    """Plan 15, A2: la misma vista no se vuelve a leer del File Share hasta que su archivo cambia."""
+    from app.readmodel import cache
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    cache._parseadas.clear()
+    cache.guardar("inv:{}", {"n": 1})
+    primera = cache.leer("inv:{}")
+    assert primera == {"n": 1} and cache.leer("inv:{}") is primera  # la misma, sin volver a parsear
+    cache.guardar("inv:{}", {"n": 2, "mas": "largo"})
+    assert cache.leer("inv:{}") == {"n": 2, "mas": "largo"}
+
+
+def test_el_reporte_del_panel_no_trae_recursos_y_recalcula_la_nube_filtrada():
+    from app.readmodel import inventario
+
+    datos = {"configured": True, "cost_days": 30,
+             "providers": [{"name": "azure", "label": "Azure", "accounts": 2, "resources": 3, "cost_30d": 6.0, "open_findings": 3,
+                            "in_iac": 1, "iac_known": True, "by_type": [], "by_region": []}],
+             "accounts": [{"uid": "a", "provider": "azure", "cost_30d": 1.0, "open_findings": 1},
+                          {"uid": "b", "provider": "azure", "cost_30d": 5.0, "open_findings": 2}],
+             "resources": [{"account_uid": "a", "type": "vm", "region": "eastus", "in_iac": True},
+                           {"account_uid": "b", "type": "vm", "region": None, "in_iac": False},
+                           {"account_uid": "b", "type": "disk", "region": None, "in_iac": None}]}
+    todo = inventario.para_el_panel(datos)
+    assert "resources" not in todo and todo["providers"][0]["resources"] == 3
+    b = inventario.para_el_panel(datos, {"b"})["providers"][0]
+    assert (b["accounts"], b["resources"], b["cost_30d"], b["open_findings"], b["in_iac"]) == (1, 2, 5.0, 2, 0)
+    assert b["by_region"] == [{"key": "global", "count": 2}]

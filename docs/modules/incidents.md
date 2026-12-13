@@ -163,3 +163,11 @@ Todas las acciones quedan auditadas.
 - El diagnóstico corre en el proceso del API después de responder. Si la réplica escalara a cero a mitad (enfría a los 5 minutos y el diagnóstico tarda menos de 2), se perdería; el incidente quedaría en *Diagnosticando*. Si pasa, el siguiente paso es una cola y un job (plan 09).
 - Las herramientas ven lo que la plataforma ya guarda: la foto de Kubernetes (cada 5 min), el inventario, los hallazgos y los costos. Los despliegues de Kubernetes de las últimas 48 h llegan con la foto (agente 1.3.0; con manifiestos anteriores, `cambios_recientes` dice que no hay historial). Métricas en vivo, salud del recurso y despliegues de la nube llegan en la etapa C.
 - Fuentes: hoy Alertmanager. `k8s-watch`, Azure Monitor y CloudWatch quedan para después.
+
+## Conectar Azure Monitor
+
+Las alertas de Azure Monitor (métricas, logs y **Prometheus administrado** de AKS) entran como incidentes por la misma ingesta que Alertmanager: agrupación, silencios, asignación por reglas, diagnóstico y avisos (plan 15 · A4).
+
+1. En el *action group* (o en uno nuevo para la plataforma): acción **Webhook**, con **Common Alert Schema** activado, a la URL de `terraform output -raw azure_monitor_webhook_url`. Un action group no manda cabeceras propias: el token de ingesta va en `?token=`; trátala como un secreto.
+2. Lo que llega: la regla de alerta es el nombre, `Sev0`/`Sev1`/`Sev2` son crítica/alta/alta y `Sev3`/`Sev4` media; el clúster sale de la etiqueta `cluster` o del AKS al que apunta la alerta, y las etiquetas de Prometheus (`namespace`, `pod`…) viajan con la alerta. Disparada y resuelta comparten grupo (regla + recurso), así la resolución cierra el incidente.
+3. El origen queda como `azure-monitor` en el incidente y en su línea de tiempo.

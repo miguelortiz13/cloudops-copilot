@@ -85,7 +85,7 @@ Los agentes no conocen el SDK del proveedor: piden texto a [`app/llm`](../../bac
 - **Otro proveedor** (Azure OpenAI, Claude) es otra clase con el método `generar()` de [`app/llm/base.py`](../../backend/app/llm/base.py). Ni los agentes ni los endpoints cambian.
 - **Fallas**: todo error del proveedor llega como `LLMError`, y cada agente responde con su respaldo. El chat usa el motor de reglas, IaC usa las plantillas y Kubernetes muestra el estado del clúster. La respuesta indica el modo: `llm_<proveedor>_...` o reglas.
 - **Consumo**: cada llamada deja una línea `[llm]` en el log con uso, proveedor, modelo, usuario, tokens de entrada y salida, y duración.
-- **Límite por usuario** ([`app/llm/limits.py`](../../backend/app/llm/limits.py)): el chat, el agente de Kubernetes, el generador de IaC y el bot de Teams cuentan contra una ventana por hora y otra por día. Al pasarlas responden **429** con `Retry-After`. Solo cuentan las respuestas del modelo: el motor de reglas no tiene límite. El conteo vive en memoria (una réplica); con varias réplicas debe pasar a un almacén compartido.
+- **Límite por usuario** ([`app/llm/limits.py`](../../backend/app/llm/limits.py)): el chat, el agente de Kubernetes, el generador de IaC y el bot de Teams cuentan contra una ventana por hora y otra por día. Al pasarlas responden **429** con `Retry-After`. Solo cuentan las respuestas del modelo: el motor de reglas no tiene límite. Con base de datos, cada uso es una marca en `usage_marks`, compartida por todas las réplicas del API (plan 15, A1); sin base, en memoria. Dos réplicas que cuentan a la vez pueden dejar pasar una consulta de más.
 
 
 ## Trazas y Plataforma → IA
@@ -118,8 +118,8 @@ Medición del 9-nov-2026 (`gemini-3.5-flash`): `eval.dominios` 5/5 en dos corrid
 [`app/dominios/plataforma/mcp.py`](../../backend/app/dominios/plataforma/mcp.py) expone por [MCP](https://modelcontextprotocol.io) las mismas herramientas de solo lectura del chat (inventario, recursos nuevos, hallazgos, costos, cumplimiento, clústeres, estado de un clúster, cambios recientes, incidentes y el detalle de un incidente con su diagnóstico y post-mortem). No hay una segunda definición: es el registro de `app/ai/herramientas.py`.
 
 - **Transporte:** *Streamable HTTP* en `POST /mcp`, sin sesión; cada mensaje JSON-RPC se responde con JSON (`initialize`, `ping`, `tools/list`, `tools/call`). `GET /mcp` responde 405: el servidor no abre flujos SSE. Se rechaza un `Origin` que no esté en `ALLOWED_ORIGINS`.
-- **Autenticación:** un administrador emite un **token MCP** en *Plataforma → IA → Acceso MCP*, con nombre y vencimiento (7, 30 o 90 días). Se muestra una sola vez; se guarda su hash en `DATA_DIR/mcp/tokens.json` y se puede revocar. El token tiene siempre rol **Lector**.
-- **Mismas guardas que el chat:** argumentos validados con el esquema, resultado acotado a 30.000 caracteres y marcado como `datos_no_confiables`, y un cupo de 300 llamadas por hora por token.
+- **Autenticación:** un administrador emite un **token MCP** en *Plataforma → IA → Acceso MCP*, con nombre y vencimiento (7, 30 o 90 días). Se muestra una sola vez; se guarda su hash en la tabla `mcp_tokens` (compartida por las réplicas; un `tokens.json` de antes se importa solo) y se puede revocar: la revocación rige al instante en todas las réplicas. El token tiene siempre rol **Lector**.
+- **Mismas guardas que el chat:** argumentos validados con el esquema, resultado acotado a 30.000 caracteres y marcado como `datos_no_confiables`, y un cupo de 300 llamadas por hora por token (`MCP_MAX_POR_HORA`), contado entre todas las réplicas.
 - **Auditoría y trazas:** cada llamada queda en la auditoría (`mcp.herramienta`, con el token y quién lo emitió) y deja una traza `mcp.<herramienta>` en el dominio Plataforma. *Plataforma → IA* cuenta las llamadas MCP aparte de las del modelo.
 
 Conectar Claude Code (el panel muestra el comando con el token al emitirlo):

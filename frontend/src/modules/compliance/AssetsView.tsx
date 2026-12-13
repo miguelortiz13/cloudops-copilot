@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { download, get, post } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
@@ -40,26 +40,25 @@ function ClassBadge({ value, manual }: { value: AssetClass | null; manual?: bool
  * de recurso). Un operador puede fijarla a mano con un motivo; el recolector la
  * respeta hasta que se restaure la automática. Cada cambio queda auditado.
  */
-function estadisticas(activos: ClassifiedAsset[]): ClassifiedAssets['stats'] {
-  const clasificados = activos.filter((a) => a.classification);
-  const by_class: ClassifiedAssets['stats']['by_class'] = {};
-  for (const a of clasificados) by_class[a.classification!] = (by_class[a.classification!] ?? 0) + 1;
-  const puntajes = clasificados.map((a) => a.score ?? 0);
-  return {
-    total: activos.length, classified: clasificados.length, by_class,
-    risk_required: activos.filter((a) => a.risk_required).length,
-    manual: activos.filter((a) => a.method === 'manual').length,
-    without_custodian: activos.filter((a) => !a.custodian).length,
-    average_score: puntajes.length ? puntajes.reduce((x, y) => x + y, 0) / puntajes.length : 0,
-  };
-}
-
 export function AssetsView({ onGo }: { onGo: (path: string) => void }) {
-  const { data, error, loading, refreshing, reload } = useApi<ClassifiedAssets>('compliance-assets', () => get('/api/compliance/assets'));
-  const { toast, inScope, accountScope } = useApp();
+  const { toast, accountScope, accountKey } = useApp();
   const [filter, setFilter] = useState<'todos' | AssetClass | 'riesgo' | 'sin_custodio'>('todos');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
+  const [buscar, setBuscar] = useState('');
+  // La página vale para el filtro de cuentas con que se eligió: si cambia, se vuelve a la primera.
+  const [pagina, setPagina] = useState({ cuentas: accountKey, n: 1 });
+  const page = pagina.cuentas === accountKey ? pagina.n : 1;
+  const setPage = (n: number) => setPagina({ cuentas: accountKey, n });
+  // La búsqueda va al servidor 300 ms después de dejar de escribir, no en cada tecla.
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscar(query.trim()); setPagina((p) => ({ ...p, n: 1 })); }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
+  // Filtro, búsqueda, cuentas y página van al servidor (plan 15, A2): con 15.000 recursos la lista eran 10 MB.
+  const params = new URLSearchParams({ filtro: filter, pagina: String(page), por_pagina: String(PAGE), ...(buscar && { q: buscar }),
+    ...(accountScope.length && { accounts: accountScope.join(',') }) });
+  const { data, error, loading, refreshing, reload } = useApi<ClassifiedAssets>(`compliance-assets:${params}`,
+    () => get(`/api/compliance/assets?${params}`));
   const [selected, setSelected] = useState<ClassifiedAsset | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -73,18 +72,14 @@ export function AssetsView({ onGo }: { onGo: (path: string) => void }) {
     );
   }
   if (!data) return null;
-  if (!data.items.length) {
+  if (!data.stats.total && filter === 'todos' && !buscar && accountKey === 'all') {
     return <Card><Empty title="Sin activos todavía">El recolector diario carga el inventario y lo clasifica. Vuelve después de la próxima recolección.</Empty></Card>;
   }
 
-  const delAlcance = data.items.filter((a) => inScope(a.account_uid));
-  // Con el filtro del panel, las cifras salen de los activos filtrados.
-  const st = accountScope.length ? estadisticas(delAlcance) : data.stats;
-  const q = query.trim().toLowerCase();
-  const items = delAlcance.filter((a) =>
-    (filter === 'todos' || (filter === 'riesgo' ? a.risk_required : filter === 'sin_custodio' ? !a.custodian : a.classification === filter))
-    && (!q || [a.name, a.type, a.group, a.custodian, a.account].some((v) => v?.toLowerCase().includes(q))));
-  const visible = items.slice((page - 1) * PAGE, page * PAGE);
+  // Las cifras son del filtro de cuentas (las calcula el servidor); la tabla, la página pedida.
+  const st = data.stats;
+  const visible = data.items;
+  const total = data.total ?? visible.length;
 
   async function exportar() {
     setExporting(true);
@@ -117,7 +112,7 @@ export function AssetsView({ onGo }: { onGo: (path: string) => void }) {
           <div className="input-icon grow">
             <Search size={14} />
             <input className="input" placeholder="Buscar por nombre, tipo, grupo o custodio" value={query}
-              onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+              onChange={(e) => setQuery(e.target.value)} />
           </div>
           <Segmented label="Filtro" value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[
             { id: 'todos', label: 'Todos' },
@@ -152,7 +147,7 @@ export function AssetsView({ onGo }: { onGo: (path: string) => void }) {
               </tbody>
             </table>
           </div>
-          {items.length > PAGE && <Pagination page={page} pageSize={PAGE} total={items.length} onPage={setPage} />}
+          {total > PAGE && <Pagination page={page} pageSize={PAGE} total={total} onPage={setPage} />}
         </Card>
       </Section>
 

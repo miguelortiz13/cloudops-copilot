@@ -137,7 +137,7 @@ resource "azuread_application" "spa" {
     redirect_uris = concat(
       # Entra ID exige la barra final cuando no hay ruta; el panel usa la
       # misma forma (frontend/src/auth.ts).
-      ["${module.web.url}/"],
+      ["${local.frontend_url}/"],
       var.local_redirect_uris,
     )
   }

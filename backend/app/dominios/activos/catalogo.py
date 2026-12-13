@@ -8,10 +8,12 @@ cumple sobre los que le aplican (lo que no aplica o no tiene dato no suma ni res
 
 import os
 import re
+import threading
+import time
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
 
@@ -25,7 +27,7 @@ from app.providers.kubernetes.provider import SISTEMA_POR_DEFECTO
 DIAS = 30
 ACTIVOS = ("abierto", "asumido")
 IAC_MINIMO = 90
-CAMPOS = ("name", "description", "owner", "repo_url", "runbook_url", "check_url", "project", "cluster", "namespace")
+CAMPOS = ("name", "description", "owner", "repo_url", "runbook_url", "check_url", "project", "product", "cluster", "namespace")
 
 
 class NoExiste(LookupError):
@@ -54,13 +56,21 @@ def _limpios(datos: Dict[str, Any]) -> Dict[str, Optional[str]]:
             raise ServicioInvalido(f"{k} debe ser una URL https.")
     if bool(d["cluster"]) != bool(d["namespace"]):
         raise ServicioInvalido("El clúster y el namespace van juntos.")
-    if not (d["project"] or d["cluster"] or d["check_url"]):
-        raise ServicioInvalido("Indica cómo se reconoce: la tag Project, el clúster y namespace, o la URL de su chequeo.")
+    if not (d["project"] or d["cluster"] or d["check_url"] or d["product"]):
+        raise ServicioInvalido("Indica cómo se reconoce: la tag Project, el clúster y namespace, la URL de su chequeo o su producto "
+                               "(con el producto, sus componentes son los que llevan su nombre en la tag Service).")
     return d
 
 
 def guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> str:
     """Crea (sin `slug`) o cambia un servicio. Devuelve su slug, que no cambia al renombrarlo."""
+    try:
+        return _guardar(datos, actor, slug)
+    finally:
+        _listados.clear()  # después de confirmar: el listado de antes ya no vale
+
+
+def _guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> str:
     d, ahora = _limpios(datos), datetime.now(timezone.utc)
     with db.session_scope() as s:
         if slug is None:
@@ -79,6 +89,13 @@ def guardar(datos: Dict[str, Any], actor: str, slug: Optional[str] = None) -> st
 
 
 def borrar(slug: str) -> None:
+    try:
+        _borrar(slug)
+    finally:
+        _listados.clear()
+
+
+def _borrar(slug: str) -> None:
     with db.session_scope() as s:
         fila = s.scalar(select(Service).where(Service.slug == slug))
         if fila is None:
@@ -86,9 +103,35 @@ def borrar(slug: str) -> None:
         s.delete(fila)
 
 
+# Lo que comparten todos los servicios cambia con la recolección, no con cada visita (plan 15, D1).
+# shortcut: caché por proceso de 60 s; con varias réplicas cada una tiene la suya (A1 la pasa a la base).
+CACHE_S = 60
+_cache: Optional[Tuple[float, Dict[str, Any]]] = None
+_lock = threading.Lock()
+
+
+_listados: Dict[Any, Tuple[float, Dict[str, Any]]] = {}
+_lock_listados = threading.Lock()
+
+
+def _olvidar() -> None:
+    global _cache
+    with _lock:
+        _cache = None
+        _listados.clear()
+
+
+def _datos(s) -> Dict[str, Any]:
+    """`_cargar` compartido entre visitas: una sola carga a la vez, las demás esperan y la reusan."""
+    global _cache
+    with _lock:
+        if _cache is None or time.monotonic() - _cache[0] > CACHE_S:
+            _cache = (time.monotonic(), _cargar(s))
+        return _cache[1]
+
+
 def _cargar(s) -> Dict[str, Any]:
-    """Lo que necesitan todos los servicios, leído una vez y cruzado en memoria."""
-    # shortcut: cientos de recursos en memoria por consulta; filtrar en la base o cachear si el inventario pasa de miles.
+    """Lo que necesitan todos los servicios, leído una vez e indexado por proyecto y por namespace."""
     hasta = s.scalar(select(func.max(CostDaily.charge_date)))
     gasto: Dict[str, float] = {}
     if hasta:
@@ -99,8 +142,22 @@ def _cargar(s) -> Dict[str, Any]:
     hallazgos: Dict[str, Counter] = {}
     for uid, severidad in s.execute(select(Finding.resource_uid, Finding.severity).where(Finding.status.in_(ACTIVOS))):
         hallazgos.setdefault(uid, Counter())[severidad] += 1
+    recursos = list(s.scalars(select(Resource).where(Resource.deleted_at.is_(None))))
+    por_proyecto: Dict[str, List[Resource]] = defaultdict(list)
+    por_espacio: Dict[Tuple[str, Optional[str]], List[Resource]] = defaultdict(list)
+    por_servicio: Dict[str, List[Resource]] = defaultdict(list)  # tag Service (o app.kubernetes.io/name), plan 15 A5
+    for r in recursos:
+        servicio = _tag(r.tags, "service")
+        if servicio:
+            por_servicio[servicio.lower()].append(r)
+        proyecto = _tag(r.tags, "project")
+        if proyecto:
+            por_proyecto[proyecto.lower()].append(r)
+        if r.provider == "kubernetes":
+            por_espacio[(r.account_uid, r.group_name)].append(r)
     return {
-        "recursos": list(s.scalars(select(Resource).where(Resource.deleted_at.is_(None)))), "gasto": gasto, "hallazgos": hallazgos,
+        "recursos": recursos, "por_proyecto": dict(por_proyecto), "por_espacio": dict(por_espacio), "por_servicio": dict(por_servicio),
+        "gasto": gasto, "hallazgos": hallazgos,
         "incidentes": list(s.scalars(select(Incident).where(
             Incident.opened_at >= datetime.now(timezone.utc) - timedelta(days=DIAS)).order_by(Incident.opened_at.desc()))),
         "slos": {x["url"]: x for x in slo.estado()["items"]},
@@ -108,11 +165,25 @@ def _cargar(s) -> Dict[str, Any]:
     }
 
 
-def _es_suyo(f: Service, r: Resource) -> bool:
-    if f.project and (_tag(r.tags, "project") or "").lower() == f.project.lower():
-        return True
-    return bool(f.cluster and r.provider == "kubernetes" and r.account_uid == f"kubernetes:cluster/{f.cluster}"
-                and r.group_name == f.namespace)
+def _producto(r: Resource) -> str:
+    """El producto de un recurso: tag Product (o app.kubernetes.io/part-of) y, si no, la tag Project."""
+    return (_tag(r.tags, "product") or _tag(r.tags, "project") or "").lower()
+
+
+def _suyos(f: Service, datos: Dict[str, Any]) -> List[Resource]:
+    """
+    Los recursos con su tag Project, en su namespace del clúster o con su nombre en la tag Service (si tiene producto, solo
+    los de ese producto: `api` hay en muchos), desde los índices sin recorrer todo el inventario.
+    """
+    suyos: Dict[str, Resource] = {}
+    if f.project:
+        suyos.update((r.uid, r) for r in datos["por_proyecto"].get(f.project.lower(), []))
+    if f.cluster:
+        suyos.update((r.uid, r) for r in datos["por_espacio"].get((f"kubernetes:cluster/{f.cluster}", f.namespace), []))
+    producto = (f.product or "").lower()
+    for nombre in {f.slug, f.name.lower()}:  # microservicios con su nombre en la tag Service, en uno o varios namespaces
+        suyos.update((r.uid, r) for r in datos["por_servicio"].get(nombre, []) if not producto or _producto(r) in (producto, ""))
+    return list(suyos.values())
 
 
 def _es_su_incidente(f: Service, i: Incident) -> bool:
@@ -133,7 +204,7 @@ def _visible(f: Service, alcance) -> bool:
 
 def _evaluar(f: Service, datos: Dict[str, Any], alcance=None) -> Dict[str, Any]:
     # El servicio puede reunir algo fuera del alcance (una tag Project en un namespace ajeno): no se muestra ni cuenta.
-    recursos = [r for r in datos["recursos"] if _es_suyo(f, r) and (alcance is None or alcance.recurso(
+    recursos = [r for r in _suyos(f, datos) if (alcance is None or alcance.recurso(
         {"provider": r.provider, "account_uid": r.account_uid, "group": r.group_name, "project": _tag(r.tags, "project")}))]
     nube = [r for r in recursos if r.provider != "kubernetes"]
     sev: Counter = Counter()
@@ -144,7 +215,8 @@ def _evaluar(f: Service, datos: Dict[str, Any], alcance=None) -> Dict[str, Any]:
     estado_slo = datos["slos"].get(f.check_url) if f.check_url else None
     conocidos = [r for r in nube if r.in_iac_state is not None]
     en_iac = round(sum(1 for r in conocidos if r.in_iac_state) / len(conocidos) * 100) if conocidos else None
-    sin_tags = [r for r in nube if {t.lower() for t in datos["obligatorias"]} - {k.lower() for k in (r.tags or {})}]
+    obligatorias = {t.lower() for t in datos["obligatorias"]}
+    sin_tags = [r for r in nube if obligatorias - {k.lower() for k in (r.tags or {})}]
     graves = sev["critica"] + sev["alta"]
     criticos = [i for i in vivos if i.severity == "critica"]
 
@@ -184,9 +256,22 @@ def _publico(e: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def listar(alcance=None) -> Dict[str, Any]:
-    """Los servicios con su puntaje y lo que se ve en la nube sin servicio (para un equipo, solo sus servicios)."""
+    """
+    Los servicios con su puntaje y lo que se ve en la nube sin servicio (para un equipo, solo sus servicios).
+    Evaluados una vez por minuto y por alcance (plan 15, A2): con 15.000 recursos cada evaluación son ~350 ms de CPU.
+    """
+    with _lock_listados:  # al vencer, una visita lo recalcula y las demás esperan y lo reusan
+        guardado = _listados.get(alcance)
+        if guardado is not None and time.monotonic() - guardado[0] <= CACHE_S:
+            return guardado[1]
+        resultado = _listar(alcance)
+        _listados[alcance] = (time.monotonic(), resultado)
+        return resultado
+
+
+def _listar(alcance=None) -> Dict[str, Any]:
     with db.session_scope() as s:
-        datos = _cargar(s)
+        datos = _datos(s)
         filas = [f for f in s.scalars(select(Service).order_by(Service.name)) if alcance is None or _visible(f, alcance)]
         servicios = [_publico(_evaluar(f, datos, alcance)) for f in filas]
         if alcance is not None:
@@ -196,14 +281,13 @@ def listar(alcance=None) -> Dict[str, Any]:
         excluidos = {n.strip() for n in os.getenv("K8S_EXCLUDED_NAMESPACES", SISTEMA_POR_DEFECTO).split(",")}
         por_proyecto: Counter = Counter()
         por_espacio: Counter = Counter()
-        for r in datos["recursos"]:
-            p = _tag(r.tags, "project")
-            if p and p.lower() not in proyectos:
-                por_proyecto[p] += 1
-            if r.provider == "kubernetes" and r.group_name and r.group_name not in excluidos:
-                cluster = r.account_uid.split("/", 1)[-1]
-                if (cluster, r.group_name) not in espacios:
-                    por_espacio[(cluster, r.group_name)] += 1
+        for p, rs in datos["por_proyecto"].items():
+            if p not in proyectos:
+                por_proyecto[_tag(rs[0].tags, "project")] += len(rs)
+        for (cuenta, ns), rs in datos["por_espacio"].items():
+            cluster = cuenta.split("/", 1)[-1]
+            if ns and ns not in excluidos and (cluster, ns) not in espacios:
+                por_espacio[(cluster, ns)] += len(rs)
     sugeridos = [{"project": p, "cluster": None, "namespace": None, "resources": n} for p, n in por_proyecto.most_common(20)]
     sugeridos += [{"project": None, "cluster": c, "namespace": ns, "resources": n} for (c, ns), n in por_espacio.most_common(20)]
     return {"items": servicios, "suggested": sugeridos}
@@ -214,7 +298,7 @@ def detalle(slug: str, alcance=None) -> Dict[str, Any]:
         f = s.scalar(select(Service).where(Service.slug == slug))
         if f is None or (alcance is not None and not _visible(f, alcance)):
             raise NoExiste(slug)
-        datos = _cargar(s)
+        datos = _datos(s)
         e = _evaluar(f, datos, alcance)
         recursos = sorted(e["_recursos"], key=lambda r: -datos["gasto"].get(r.uid, 0.0))
         return {**_publico(e),
@@ -223,3 +307,51 @@ def detalle(slug: str, alcance=None) -> Dict[str, Any]:
                                "findings": sum(datos["hallazgos"].get(r.uid, {}).values())} for r in recursos[:50]],
                 "incidents": [{"id": i.id, "title": i.title, "severity": i.severity, "status": i.status,
                                "opened_at": i.opened_at.isoformat()} for i in e["_incidentes"] if i.parent_id is None][:10]}
+
+
+def productos(alcance=None) -> Dict[str, Any]:
+    """
+    Producto → servicios (plan 15, A5): los del catálogo con su puntaje y los microservicios que el inventario descubre por
+    su tag Service (o la etiqueta app.kubernetes.io/name) y todavía no tienen servicio, con su dueño. Para un equipo, lo suyo.
+    """
+    catalogados = listar(alcance)["items"]
+    with db.session_scope() as s:
+        datos = _datos(s)
+    propios = {x for c in catalogados for x in (c["slug"], c["name"].lower())}
+    ver = (lambda r: True) if alcance is None else (lambda r: alcance.recurso(  # noqa: E731
+        {"provider": r.provider, "account_uid": r.account_uid, "group": r.group_name, "project": _tag(r.tags, "project")}))
+    descubiertos: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for nombre, recursos in datos["por_servicio"].items():
+        if nombre in propios:
+            continue
+        for r in filter(ver, recursos):
+            producto = _tag(r.tags, "product") or _tag(r.tags, "project") or ""
+            d = descubiertos.setdefault((producto.lower(), nombre), {
+                "name": _tag(r.tags, "service"), "product": producto or None, "owners": Counter(), "resources": 0, "namespaces": set()})
+            d["resources"] += 1
+            if _tag(r.tags, "owner"):
+                d["owners"][_tag(r.tags, "owner")] += 1
+            if r.provider == "kubernetes":
+                d["namespaces"].add(f"{r.account_uid.split('/', 1)[-1]}/{r.group_name}")
+    por_producto: Dict[str, Dict[str, Any]] = {}
+
+    def producto_de(nombre: Optional[str]) -> Dict[str, Any]:
+        clave = (nombre or "").lower()
+        return por_producto.setdefault(clave, {"name": nombre or None, "services": [], "discovered": []})
+
+    for c in catalogados:
+        producto_de(c.get("product") or c.get("project"))["services"].append(
+            {k: c.get(k) for k in ("slug", "name", "owner", "score", "resources_total", "cost_30d", "incidents_open")})
+    for d in descubiertos.values():
+        producto_de(d["product"])["discovered"].append({
+            "name": d["name"], "owner": d["owners"].most_common(1)[0][0] if d["owners"] else None,
+            "resources": d["resources"], "namespaces": sorted(d["namespaces"])})
+    salida = []
+    for p in por_producto.values():
+        puntajes = [x["score"] for x in p["services"] if x.get("score") is not None]
+        duenos = Counter(x["owner"] for x in p["services"] + p["discovered"] if x.get("owner"))
+        salida.append({**p, "score": round(sum(puntajes) / len(puntajes)) if puntajes else None,
+                       "owners": [o for o, _ in duenos.most_common(5)],
+                       "discovered": sorted(p["discovered"], key=lambda x: -x["resources"])})
+    salida.sort(key=lambda p: (p["name"] is None, (p["name"] or "").lower()))
+    return {"items": salida}

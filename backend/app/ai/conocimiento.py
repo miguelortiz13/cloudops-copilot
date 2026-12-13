@@ -123,11 +123,21 @@ def _ruta() -> Path:
     return config.DATA_DIR / "conocimiento" / "indice.json"
 
 
-def _embebedor() -> Optional[Embebedor]:
+def _modelo() -> Optional[str]:
+    """El modelo de embeddings del proveedor activo: vectores de otro modelo no se comparan (otro espacio)."""
     from app import llm
 
     p = llm.proveedor()
     if p is None or not hasattr(p, "embeber"):
+        return None
+    return getattr(p, "modelo_embeddings", config.GEMINI_EMBEDDING_MODEL)
+
+
+def _embebedor() -> Optional[Embebedor]:
+    from app import llm
+
+    p = llm.proveedor()
+    if _modelo() is None:
         return None
     return lambda textos, consulta: p.embeber(textos, consulta, config.GEMINI_EMBEDDING_MODEL, DIMENSION)
 
@@ -150,7 +160,7 @@ def reindexar(embeber: Optional[Embebedor] = None) -> Dict[str, Any]:
     """Arma el corpus, reutiliza los vectores de lo que no cambió y genera los que faltan."""
     embeber = embeber if embeber is not None else _embebedor()
     previo = cargar() or {}
-    modelo = config.GEMINI_EMBEDDING_MODEL if embeber else None
+    modelo = (_modelo() or config.GEMINI_EMBEDDING_MODEL) if embeber else None
     reusables = {c["hash"]: c["vector"] for c in previo.get("chunks", []) if c.get("vector")} if previo.get("modelo") == modelo else {}
     chunks = corpus()
     faltan = [c for c in chunks if c["hash"] not in reusables]
@@ -233,7 +243,7 @@ def buscar(consulta: str, tipo: Optional[str] = None, k: int = 5, embeber: Optio
     lexico = _bm25(consulta, chunks)
     rankings.append(sorted((i for i, s in enumerate(lexico) if s > 0), key=lambda i: -lexico[i])[:20])
     modo = "léxico"
-    embeber = embeber if embeber is not None else (_embebedor() if indice.get("modelo") == config.GEMINI_EMBEDDING_MODEL else None)
+    embeber = embeber if embeber is not None else (_embebedor() if indice.get("modelo") == _modelo() else None)
     if embeber and any(c.get("vector") for c in chunks):
         try:
             q = embeber([consulta], True)[0]

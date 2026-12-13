@@ -15,12 +15,12 @@ output "api_container_app_name" {
 
 output "frontend_url" {
   description = "URL publica del panel."
-  value       = module.web.url
+  value       = local.frontend_url
 }
 
 output "static_web_app_api_key" {
   description = "Token de despliegue de la Static Web App."
-  value       = module.web.api_key
+  value       = try(module.web[0].api_key, null)
   sensitive   = true
 }
 
@@ -99,5 +99,11 @@ output "kubernetes_watch_job_name" {
 output "alerts_ingest_token" {
   description = "Token (bearer) para enviar alertas de Alertmanager a /api/alerts/alertmanager?cluster=<nombre>."
   value       = random_password.alerts_ingest.result
+  sensitive   = true
+}
+
+output "azure_monitor_webhook_url" {
+  description = "URL para el webhook (Common Alert Schema) de los action groups de Azure Monitor (plan 15, A4). Lleva el token de ingesta: es un secreto."
+  value       = "${module.api.url}/api/alerts/azure-monitor?token=${random_password.alerts_ingest.result}"
   sensitive   = true
 }

@@ -7,7 +7,7 @@ precalculado (service.precalentar), así que abrirlo no despierta la base.
 """
 
 from datetime import timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -101,3 +101,31 @@ def reporte(s: Session) -> Dict[str, Any]:
         "configured": True, "cost_days": DIAS_DE_COSTO, "cost_until": hasta.isoformat() if hasta else None,
         "providers": proveedores, "accounts": por_cuenta, "resources": recursos,
     }
+
+
+def para_el_panel(datos: Dict[str, Any], cuentas: Optional[set] = None) -> Dict[str, Any]:
+    """
+    El reporte sin la lista de recursos (plan 15, A2: con 15.000 eran 9 MB que el panel no muestra). Con el filtro de
+    cuentas, solo esas, y la tarjeta de una nube filtrada a medias se recalcula con lo que queda.
+    """
+    por_cuenta = [c for c in datos.get("accounts", []) if not cuentas or c["uid"] in cuentas]
+    proveedores = []
+    for p in datos.get("providers", []):
+        propias = [c for c in por_cuenta if c["provider"] == p["name"]]
+        if not propias:
+            continue
+        if len(propias) == p["accounts"]:
+            proveedores.append(p)
+            continue
+        uids = {c["uid"] for c in propias}
+        recursos = [r for r in datos.get("resources", []) if r["account_uid"] in uids]
+        con_gasto = [c for c in propias if c["cost_30d"] is not None]
+        proveedores.append({**p, "accounts": len(propias), "resources": len(recursos),
+                            "cost_30d": round(sum(c["cost_30d"] for c in con_gasto), 2) if con_gasto else None,
+                            "open_findings": sum(c["open_findings"] for c in propias),
+                            "in_iac": sum(1 for r in recursos if r["in_iac"] is True),
+                            "iac_known": any(r["in_iac"] is not None for r in recursos),
+                            "by_type": _contar(r["type"] for r in recursos)[:8],
+                            "by_region": _contar(r["region"] or "global" for r in recursos)[:8]})
+    return {**{k: v for k, v in datos.items() if k not in ("resources", "accounts", "providers")},
+            "providers": proveedores, "accounts": por_cuenta}

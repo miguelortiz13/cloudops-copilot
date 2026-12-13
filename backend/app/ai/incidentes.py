@@ -81,8 +81,42 @@ def _silenciada(a: Dict[str, Any], cluster: Optional[str], vigentes: List[Dict[s
     return ajustes.silenciado(vigentes, cluster, a["labels"].get("namespace"), a["name"], _objetos(a)) is not None
 
 
+# Azure Monitor (Common Alert Schema) → severidad de Alertmanager (plan 15, A4). Sev3 y Sev4 quedan en "media".
+SEV_AZURE = {"sev0": "critical", "sev1": "error", "sev2": "warning"}
+
+
+def de_azure_monitor(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:
+    """
+    Una alerta de Azure Monitor (action group con el Common Alert Schema) como webhook de Alertmanager, y su clúster.
+    Las de Prometheus administrado traen sus etiquetas en `alertContext.labels`; las de métricas y logs, el recurso.
+    Disparada y resuelta comparten grupo (regla + recurso), así la resolución cierra el mismo incidente.
+    """
+    if not isinstance(payload, dict) or payload.get("schemaId") != "azureMonitorCommonAlertSchema":
+        raise AlertaInvalida("No es una alerta de Azure Monitor con el Common Alert Schema.")
+    datos = payload.get("data") or {}
+    e, contexto = datos.get("essentials") or {}, datos.get("alertContext") or {}
+    if not e.get("alertRule"):
+        raise AlertaInvalida("La alerta no trae essentials.alertRule.")
+    etiquetas = {str(k): str(v) for k, v in (contexto.get("labels") or {}).items()} if isinstance(contexto.get("labels"), dict) else {}
+    objetivo = str((e.get("alertTargetIDs") or [""])[0])
+    cluster = etiquetas.get("cluster") or (objetivo.rsplit("/", 1)[-1] if "/managedclusters/" in objetivo.lower() else None)
+    if cluster:
+        cluster = re.sub(r"[^A-Za-z0-9-]", "-", cluster)[:60]
+    etiquetas.setdefault("alertname", str(e["alertRule"]))
+    etiquetas.setdefault("severity", SEV_AZURE.get(str(e.get("severity", "")).lower(), "info"))
+    if objetivo and "pod" not in etiquetas:
+        etiquetas.setdefault("resource", objetivo.rsplit("/", 1)[-1])
+    anotaciones = contexto.get("annotations") if isinstance(contexto.get("annotations"), dict) else {}
+    estado = "resolved" if str(e.get("monitorCondition", "")).lower() == "resolved" else "firing"
+    alerta = {"status": estado, "labels": etiquetas,
+              "annotations": {"summary": anotaciones.get("summary") or e.get("description") or e["alertRule"],
+                              "description": anotaciones.get("description") or e.get("description") or ""},
+              "startsAt": e.get("firedDateTime"), "endsAt": e.get("resolvedDateTime")}
+    return {"groupKey": f"{e['alertRule']}:{objetivo.lower()}", "status": estado, "alerts": [alerta], "commonLabels": etiquetas}, cluster
+
+
 def ingresar_alertmanager(payload: Dict[str, Any], cluster: Optional[str],
-                          ahora: Optional[datetime] = None) -> Tuple[Optional[int], str]:
+                          ahora: Optional[datetime] = None, fuente: str = "alertmanager") -> Tuple[Optional[int], str]:
     """
     (id del incidente, acción): nuevo, actualizado, resuelto, ignorado, silenciado, agrupado (cuelga de una
     tormenta: no se diagnostica ni se avisa) o tormenta (el id es el del incidente padre, que se diagnostica de nuevo
@@ -94,7 +128,7 @@ def ingresar_alertmanager(payload: Dict[str, Any], cluster: Optional[str],
         raise AlertaInvalida("Demasiadas alertas en un solo envío.")
     ahora = ahora or datetime.now(timezone.utc)
     alertas = [_alerta(a) for a in payload["alerts"] if isinstance(a, dict)]
-    clave = _texto(f"alertmanager:{cluster or '-'}:{payload['groupKey']}", 450)
+    clave = _texto(f"{fuente}:{cluster or '-'}:{payload['groupKey']}", 450)
     disparadas = [a for a in alertas if a["status"] == "firing"]
     vigentes = ajustes.silencios(ahora)
     callar = [a for a in disparadas if _silenciada(a, cluster, vigentes)]
@@ -108,7 +142,7 @@ def ingresar_alertmanager(payload: Dict[str, Any], cluster: Optional[str],
             if callar and payload.get("status") != "resolved":
                 return abierto.id, "silenciado"  # sigue disparando, pero silenciado: queda como está
             abierto.status, abierto.resolved_at, abierto.last_alert_at = "resuelto", ahora, ahora
-            evento(s, abierto.id, "alertmanager", "resuelto", "La fuente avisó que se resolvió.", ahora)
+            evento(s, abierto.id, fuente, "resuelto", "La fuente avisó que se resolvió.", ahora)
             return abierto.id, "resuelto"
         severidad = min((a["severity"] for a in disparadas), key=ORDEN.get)
         if abierto is not None:
@@ -119,15 +153,15 @@ def ingresar_alertmanager(payload: Dict[str, Any], cluster: Optional[str],
             if ORDEN[severidad] < ORDEN[abierto.severity]:
                 abierto.severity = severidad
             if nuevas:
-                evento(s, abierto.id, "alertmanager", "alerta", f"Nueva alerta en el grupo: {', '.join(sorted(nuevas))}.", ahora)
+                evento(s, abierto.id, fuente, "alerta", f"Nueva alerta en el grupo: {', '.join(sorted(nuevas))}.", ahora)
             return abierto.id, "actualizado"
-        nuevo = Incident(key=clave, source="alertmanager", cluster=cluster,
+        nuevo = Incident(key=clave, source=fuente, cluster=cluster,
                          title=_titulo(disparadas, payload.get("commonLabels") or {}), severity=severidad,
                          status="abierto", alerts=disparadas[:MAX_ALERTAS], opened_at=ahora, last_alert_at=ahora,
                          diagnosis_status="diagnosticando", diagnosis_tools=[])
         s.add(nuevo)
         s.flush()
-        evento(s, nuevo.id, "alertmanager", "abierto", f"{len(disparadas)} alerta(s): {nuevo.title}", ahora)
+        evento(s, nuevo.id, fuente, "abierto", f"{len(disparadas)} alerta(s): {nuevo.title}", ahora)
         # Asignación por reglas (Plataforma → Ajustes → Asignación): por clúster, namespace o alerta.
         regla = ajustes.responsable_por_reglas(cluster, [a["labels"].get("namespace") for a in disparadas if a["labels"].get("namespace")],
                                                [a["name"] for a in disparadas])

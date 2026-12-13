@@ -79,6 +79,21 @@ Cada consulta del resumen registra un punto diario en `DATA_DIR/kpi_history` (JS
 
 Un servicio reconoce lo suyo por al menos una vía: la tag `Project` de los recursos de nube (sin distinguir mayúsculas), su clúster y namespace de Kubernetes, o la URL de su chequeo HTTP. La lista propone los proyectos y namespaces que existen y no tienen servicio.
 
+### Productos y microservicios (plan 15 · A5)
+
+Un servicio puede pertenecer a un **producto** y reunir además lo que lleva su nombre en la tag **`Service`**, sea un recurso de nube o un workload de Kubernetes: un microservicio desplegado en varios namespaces queda junto con su base de datos. Con producto, la tag `Service` solo cuenta dentro de ese producto (`api` hay en muchos).
+
+*Activos → Servicios → Por producto* agrupa por producto los servicios del catálogo (con su madurez) y los **microservicios descubiertos** que todavía no tienen servicio, con su equipo, para registrarlos con un clic. Convención de etiquetas y tags:
+
+| Qué | Kubernetes (etiqueta del Deployment) | Nube (tag) |
+|---|---|---|
+| Producto | `app.kubernetes.io/part-of` | `Product` (o `Project`) |
+| Servicio | `app.kubernetes.io/name` | `Service` |
+| Componente | `app.kubernetes.io/component` | `Component` |
+| Equipo | `owner` (o `team`) | `Owner` |
+
+El agente de Kubernetes envía **solo esas etiquetas** de cada workload (desde la versión 1.4.0); un agente anterior sigue funcionando, sin ellas.
+
 | Control | Cumple si |
 |---|---|
 | Tiene dueño · Repositorio · Runbook | El dato está cargado |

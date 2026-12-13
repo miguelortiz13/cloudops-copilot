@@ -9,7 +9,7 @@ mensaje y lo publica aquí con su dominio, tipo, severidad y clave. El motor:
    tipo de aviso entero (por ejemplo `resumen_semanal` o `atencion_diaria`);
 2. descarta un duplicado: la misma clave enviada hace menos de `deduplicar_min`;
 3. arma el mensaje del canal (Discord, Slack o Teams; el PDF adjunto solo en Discord) y lo envía;
-4. deja cada aviso en el registro (`DATA_DIR/avisos/AAAA-MM.jsonl`), que se ve en Operación → Avisos;
+4. deja cada aviso en el registro (`DATA_DIR/avisos/AAAA-MM.<escritor>.jsonl`, app/core/jsonl.py), que se ve en Operación → Avisos;
 5. lo que sale por el canal general sale también por el canal de cada área que ve ese dominio
    (`NOTIFY_AREA_WEBHOOKS`, fase 8.5): soporte recibe los incidentes; FinOps, los costos; seguridad, los hallazgos.
 
@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from app.core import ajustes, config
+from app.core import ajustes, config, jsonl
 
 DOMINIOS = ("inicio", "activos", "costos", "riesgo", "operacion", "plataforma")
 ORDEN = {"info": 0, "media": 1, "alta": 2, "critica": 3}
@@ -35,12 +35,7 @@ def _carpeta():
 
 
 def _anotar(entrada: Dict[str, Any]) -> None:
-    # shortcut: un append por línea, sin bloqueo entre procesos (API y jobs rara vez escriben en el mismo segundo);
-    # pasar a una tabla si el registro se usa para algo más que mirarlo.
-    carpeta = _carpeta()
-    carpeta.mkdir(parents=True, exist_ok=True)
-    with open(carpeta / f"{entrada['at'][:7]}.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+    jsonl.anotar(_carpeta(), entrada["at"][:7], entrada)  # un archivo por réplica o job (plan 15, A1)
 
 
 def registro(dias: int = 30, ahora: Optional[datetime] = None) -> List[Dict[str, Any]]:
@@ -48,13 +43,7 @@ def registro(dias: int = 30, ahora: Optional[datetime] = None) -> List[Dict[str,
     ahora = ahora or datetime.now(timezone.utc)
     desde = (ahora - timedelta(days=dias)).isoformat()
     meses = sorted({(ahora - timedelta(days=d)).strftime("%Y-%m") for d in range(0, dias + 1, 28)} | {ahora.strftime("%Y-%m")})
-    filas: List[Dict[str, Any]] = []
-    for mes in meses:
-        try:
-            with open(_carpeta() / f"{mes}.jsonl", encoding="utf-8") as f:
-                filas += [json.loads(linea) for linea in f if linea.strip()]
-        except FileNotFoundError:
-            continue
+    filas = jsonl.leer(_carpeta(), meses)
     return sorted((e for e in filas if e["at"] >= desde), key=lambda e: e["at"], reverse=True)
 
 

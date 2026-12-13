@@ -5,11 +5,12 @@ import { dateTime, day, number, shortType } from '../../lib/format';
 import type { FindingEvent, FindingStatus, ManagedFinding, ManagedFindings } from '../../lib/types';
 import { useApp } from '../../state/hooks';
 import {
-  Card, Drawer, Empty, ErrorState, Loading, Notice, Section, Segmented, SeverityBadge, StatTile,
+  Card, Drawer, Empty, ErrorState, Loading, Notice, Pagination, Section, Segmented, SeverityBadge, StatTile,
 } from '../../components/ui';
 import { ControlRefs } from '../compliance/controls';
 
 type Filter = 'activos' | 'aceptado' | 'resuelto' | 'todos';
+const PAGE = 50;
 
 const STATUS: Record<FindingStatus, { label: string; dot?: string }> = {
   abierto: { label: 'Abierto' },
@@ -62,12 +63,17 @@ function tomorrow(): string {
  * recurso y la siguiente recolección lo confirma.
  */
 export function ManagementView() {
-  const { askAgent, inScope } = useApp();
-  const { data, error, loading, refreshing, reload } = useApi<ManagedFindings>('managed-findings', () => get('/api/findings'));
+  const { askAgent, accountScope, accountKey } = useApp();
   const [filter, setFilter] = useState<Filter>('activos');
+  // La página vale para el filtro de cuentas con que se eligió: si cambia, se vuelve a la primera.
+  const [pagina, setPagina] = useState({ cuentas: accountKey, n: 1 });
+  const page = pagina.cuentas === accountKey ? pagina.n : 1;
+  const setPage = (n: number) => setPagina({ cuentas: accountKey, n });
+  // Filtro, cuentas y página van al servidor: con miles de hallazgos, la lista completa eran varios MB.
+  const ruta = `/api/findings?estado=${filter}&pagina=${page}&por_pagina=${PAGE}`
+    + (accountScope.length ? `&accounts=${encodeURIComponent(accountScope.join(','))}` : '');
+  const { data, error, loading, refreshing, reload } = useApi<ManagedFindings>(`managed-findings:${accountKey}:${filter}:${page}`, () => get(ruta));
   const [selected, setSelected] = useState<ManagedFinding | null>(null);
-  // Referencia fija para "vence pronto": no cambia entre renders.
-  const [ahora] = useState(() => Date.now());
 
   if (loading) return <Loading label="Leyendo los hallazgos…" />;
   if (error && !data) {
@@ -80,13 +86,9 @@ export function ManagementView() {
   }
   if (!data) return null;
 
-  // Filtro del panel por nube y cuenta: en el navegador, la vista ya viene calculada.
-  const delAlcance = data.items.filter((f) => inScope(f.account_uid));
-  const n = (s: FindingStatus) => delAlcance.filter((f) => f.status === s).length;
-  const items = delAlcance.filter((f) =>
-    filter === 'todos' ? true : filter === 'activos' ? f.status === 'abierto' || f.status === 'asumido' : f.status === filter);
-  const vencenPronto = delAlcance.filter((f) => f.status === 'aceptado' && f.accepted_until
-    && (new Date(f.accepted_until).getTime() - ahora) / 86_400_000 <= 14).length;
+  const n = (s: FindingStatus) => data.by_status[s] ?? 0;
+  const items = data.items;
+  const vencenPronto = data.expiring_soon ?? 0;
 
   return (
     <div className="stack" style={{ gap: 24 }}>
@@ -103,7 +105,7 @@ export function ManagementView() {
         title="Hallazgos"
         description="Ordenados por severidad. Cada fila es un problema concreto en un recurso; su historial muestra quién hizo qué y cuándo."
         actions={
-          <Segmented label="Estado" value={filter} onChange={setFilter} options={[
+          <Segmented label="Estado" value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[
             { id: 'activos', label: `Activos (${n('abierto') + n('asumido')})` },
             { id: 'aceptado', label: `Aceptados (${n('aceptado')})` },
             { id: 'resuelto', label: `Resueltos (${n('resuelto')})` },
@@ -147,6 +149,7 @@ export function ManagementView() {
               </tbody>
             </table>
           </div>
+          {(data.total ?? items.length) > PAGE && <Pagination page={page} pageSize={PAGE} total={data.total ?? items.length} onPage={setPage} />}
         </Card>
       </Section>
 

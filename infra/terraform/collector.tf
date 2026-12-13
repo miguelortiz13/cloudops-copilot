@@ -19,13 +19,15 @@ locals {
     DB_NAME                          = module.sql.database_name
     # La precarga de costos es del API; el job consulta lo suyo.
     COST_WARM_ENABLED = "false"
+    # Su archivo propio en los registros del File Share (app/core/jsonl.py): una ejecucion a la vez.
+    CLOUDOPS_ESCRITOR = "collector"
     # Mismo File Share que el API: ahi deja las vistas precalculadas del panel
     # (app/readmodel), para que leerlas no despierte la base.
     DATA_DIR = local.data_mount_path
     # Titulo y enlace de los avisos (app/collectors/notify.py).
     APP_NAME     = var.app_display_name
     ORG_NAME     = var.org_name
-    FRONTEND_URL = module.web.url
+    FRONTEND_URL = local.frontend_url
     # Resumen semanal redactado por el modelo (app/collectors/semanal.py); sin clave, sale con las cifras.
     GEMINI_MODEL        = var.gemini_model
     MONTHLY_BUDGETS_USD = join(",", [for nube, monto in var.monthly_budgets_usd : "${nube}=${monto}"])
@@ -53,7 +55,7 @@ module "collector" {
   name                         = "caj-${local.base}-collector"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
-  container_app_environment_id = module.cae.id
+  container_app_environment_id = local.cae_id
   tags                         = local.tags
 
   cron_expression            = var.collector_cron
@@ -64,7 +66,7 @@ module "collector" {
   image   = var.api_image
   command = ["python", "-m", "app.collectors.run"]
   volumes = { (local.data_share) = local.data_mount_path }
-  env     = merge(local.collector_env, local.aws_env)
+  env     = merge(local.collector_env, local.aws_env, local.cost_export_env, local.openai_env)
 
   # La URL del webhook y la clave del modelo son credenciales: van como secretos, no como variables.
   secrets = merge(
@@ -77,4 +79,47 @@ module "collector" {
     local.area_notify_env,
     local.gemini_enabled ? { GEMINI_API_KEY = "gemini-api-key" } : {},
   )
+}
+
+# ---------------------------------------------------------------------------
+# Escala empresarial (plan 15, A3)
+# ---------------------------------------------------------------------------
+
+locals {
+  # Costos desde exportaciones FOCUS (app/providers/azure/exportaciones.py) en lugar de consultar suscripcion por suscripcion.
+  cost_export_env = merge(
+    var.cost_export_url != "" ? { COST_EXPORT_URL = var.cost_export_url } : {},
+    # Hallazgos de Defender for Cloud y Azure Policy (plan 15, A4); la identidad necesita Reader (y Security Reader para Defender).
+    length(var.findings_external_sources) > 0 ? { HALLAZGOS_EXTERNOS = join(",", var.findings_external_sources) } : {},
+  )
+}
+
+# Leer las exportaciones con la identidad del API y los jobs (solo lectura de blobs de esa cuenta).
+resource "azurerm_role_assignment" "cost_export_reader" {
+  count                = var.cost_export_storage_account_id != "" ? 1 : 0
+  scope                = var.cost_export_storage_account_id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = module.api_identity.principal_id
+}
+
+# Inventario por hora (Resource Graph es barato): el panel ve altas y bajas sin esperar al job diario.
+module "collector_inventory" {
+  count  = var.inventory_cron != "" ? 1 : 0
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.4.0"
+
+  name                         = "caj-${local.base}-inventory"
+  resource_group_name          = module.rg.name
+  location                     = module.rg.location
+  container_app_environment_id = local.cae_id
+  tags                         = local.tags
+
+  cron_expression            = var.inventory_cron
+  replica_timeout_in_seconds = 1200
+  replica_retry_limit        = 0
+  identity_ids               = [module.api_identity.id]
+
+  image   = var.api_image
+  command = ["python", "-m", "app.collectors.run", "--only", "inventory,classification,readmodel"]
+  volumes = { (local.data_share) = local.data_mount_path }
+  env     = merge(local.collector_env, local.aws_env, { CLOUDOPS_ESCRITOR = "collector-inventory" })
 }

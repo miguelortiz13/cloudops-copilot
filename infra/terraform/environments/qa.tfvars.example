@@ -1,0 +1,21 @@
+# Entorno qa (plan 15, A7): igual a producción en forma, más chico. Completar en una copia fuera del repositorio.
+location         = "eastus2"
+environment      = "qa"
+app_display_name = "CloudOps Copilot QA"
+org_name         = "<empresa>"
+subscription_id  = "<suscripción de la plataforma>"
+
+private_network    = true
+vnet_address_space = "10.61.0.0/16"
+web_image          = "<registro>/cloudops-panel:<versión>" # construida con VITE_API_URL=/
+waf_mode           = "Detection" # observar una semana antes de bloquear
+
+api_min_replicas = 1
+api_max_replicas = 2
+
+openai = { location = "eastus2" }
+
+# Lo que se lee: management group del producto y exportación de costos (plan 15, A3 y A4).
+# observed_management_group_ids = ["<id del management group del producto>"]
+# cost_export_url               = "https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>"
+# findings_external_sources     = ["defender", "policy"]

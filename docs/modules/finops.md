@@ -17,6 +17,16 @@ Código: [`services/cost_overview_service.py`](../../backend/app/services/cost_o
 
 No lanza consultas nuevas por recurso: reutiliza la caché de `CostService` (gasto por recurso a 30 días y serie diaria), que la precarga mantiene caliente. Los cargos que no pertenecen a ningún recurso (soporte, Marketplace, reservas) se declaran aparte en lugar de esconderse. Todas las cifras son facturación real; las suscripciones sin cobertura se nombran y quedan fuera del total, sin rellenar con estimaciones.
 
+## Costos desde exportaciones FOCUS (muchas suscripciones)
+
+Por defecto el recolector consulta Cost Management **suscripción por suscripción**, con pausas y un reintento: con decenas de suscripciones esa API responde 429. Para un tenant grande, una **exportación FOCUS** programada en Cost Management (diaria, mes en curso, en un *management group* o cuenta de facturación EA/MCA) deja los costos de todas las suscripciones en un storage, y el recolector los lee de ahí ([`exportaciones.py`](../../backend/app/providers/azure/exportaciones.py), plan 15 · A3):
+
+1. En Cost Management → *Exports*: tipo **FOCUS cost and usage**, frecuencia diaria, formato CSV (gzip opcional), destino un contenedor.
+2. Terraform: `cost_export_url = "https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>"` y `cost_export_storage_account_id` (le da *Storage Blob Data Reader* a la identidad del API; si la cuenta es de otro equipo, el rol se asigna aparte).
+3. Por cada mes se lee solo la **última ejecución** (Cost Management reescribe el mes en curso cada día). Una suscripción sin filas cuenta como cubierta sin gasto: la exportación abarca el alcance entero.
+
+Columnas usadas: `ChargePeriodStart`, `SubAccountId`, `ResourceId`, `ServiceName`, `BilledCost`, `EffectiveCost` (ahora sí distinto del facturado si hay reservas o planes de ahorro) y `BillingCurrency`.
+
 ## Optimización y ahorro
 
 Código: [`services/finops_service.py`](../../backend/app/services/finops_service.py), [`services/cost_service.py`](../../backend/app/services/cost_service.py), [`services/metrics_service.py`](../../backend/app/services/metrics_service.py), [`services/pricing.py`](../../backend/app/services/pricing.py).

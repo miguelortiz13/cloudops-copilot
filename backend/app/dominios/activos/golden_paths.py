@@ -86,7 +86,8 @@ def _valido(nombre: str, p: Dict[str, Any]) -> bool:
     """Estos valores van dentro de código HCL y de rutas del API de GitHub."""
     return bool(
         re.fullmatch(r"[a-z][a-z0-9]{1,14}", nombre)
-        and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", str(p.get("repo", "")))
+        # GitHub dueño/repo o Azure DevOps org/proyecto/repo (plan 15, A6)
+        and re.fullmatch(r"[A-Za-z0-9-]+/([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+", str(p.get("repo", "")))
         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./-]{0,60}", str(p.get("base") or "main"))
         and re.fullmatch(r"[A-Za-z0-9/-]{0,30}", str(p.get("branch_prefix") if p.get("branch_prefix") is not None else "feature/"))
         and (p.get("environment") or "prod") in ("dev", "qa", "prod", "lab")
@@ -94,6 +95,13 @@ def _valido(nombre: str, p: Dict[str, Any]) -> bool:
         and isinstance(p.get("private", False), bool)
         and re.fullmatch(r"((module\.[a-z0-9_]+)|(data\.azurerm_container_app_environment\.[a-z0-9_]+))\.id",
                          str(p.get("container_app_environment") or "module.x.id")) is not None)
+
+
+def cliente(repo: str):
+    """GitHub (dueño/repo) o Azure DevOps (org/proyecto/repo): la misma interfaz (abrir_pr, revisar_pr, publicar_estado)."""
+    from app.services import azure_devops
+
+    return azure_devops if repo.count("/") == 2 else github_app
 
 
 def caminos_de(p: Dict[str, Any]) -> List[str]:
@@ -109,7 +117,7 @@ def puede_pedir(usuario, proyecto: str) -> bool:
 
 def opciones(usuario) -> Dict[str, Any]:
     return {
-        "configured": github_app.configurado() and bool(proyectos()),
+        "configured": any(cliente(p["repo"]).configurado() for p in proyectos().values()),
         "paths": [{"id": k, "label": c["label"], "description": c["description"]} for k, c in CAMINOS.items()],
         "projects": [{"id": n, "repo": p["repo"], "base": p["base"], "environment": p["environment"], "private": p["private"],
                       "paths": caminos_de(p)}
@@ -231,7 +239,7 @@ def abrir(id_: int) -> Dict[str, Any]:
     p, g = proyectos()[proyecto], generar(camino, proyecto, nombre, gb, id_, solicitante)
     try:
         titulo = f"feat(infra): {CAMINOS[camino]['label']} {nombre}"
-        numero, url, sha = github_app.abrir_pr(
+        numero, url, sha = cliente(p["repo"]).abrir_pr(
             p["repo"], p["base"], f"{p['branch_prefix']}golden-path-{id_}-{CAMINOS[camino]['prefix']}-{nombre}", g["file"], g["code"],
             titulo, _cuerpo(id_, camino, g), exige_privado=p["private"])
         cambios: Dict[str, Any] = {"status": "abierto", "pr_number": numero, "pr_url": url}
@@ -264,7 +272,7 @@ def listar(alcance=None) -> List[Dict[str, Any]]:
 
 def _publicar_check(repo: str, sha: str, ok: bool, detalle: str) -> bool:
     try:
-        github_app.publicar_estado(repo, sha, ok, detalle, f"{config.FRONTEND_URL}/#/activos/pedir")
+        cliente(repo).publicar_estado(repo, sha, ok, detalle, f"{config.FRONTEND_URL}/#/activos/pedir")
         return True
     except github_app.ErrorGitHub as exc:
         # Sin el permiso "Commit statuses" en la App, el PR sigue: solo falta el check.
@@ -312,8 +320,6 @@ def actualizar(ahora: Optional[datetime] = None) -> None:
     shortcut: sin webhook, un commit nuevo se revisa al abrir *Pedir infraestructura*; con webhook sería al instante.
     """
     ahora = ahora or datetime.now(timezone.utc)
-    if not github_app.configurado():
-        return
     with db.session_scope() as s:
         ids = [f.id for f in s.scalars(select(Solicitud).where(
             Solicitud.status == "abierto", Solicitud.updated_at < ahora - timedelta(minutes=2)).order_by(Solicitud.updated_at).limit(5))]
@@ -322,8 +328,10 @@ def actualizar(ahora: Optional[datetime] = None) -> None:
             f = s.get(Solicitud, id_)
             s.expunge(f)
         archivo = generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by)["file"] if f.project in proyectos() else ""
+        if not cliente(f.repo).configurado():
+            continue
         try:
-            estado, sha, codigo = github_app.revisar_pr(f.repo, f.pr_number, archivo)
+            estado, sha, codigo = cliente(f.repo).revisar_pr(f.repo, f.pr_number, archivo)
         except (github_app.ErrorGitHub, PedidoInvalido) as exc:
             print(f"[golden-paths] No se pudo consultar {f.repo}#{f.pr_number}: {exc}")
             continue

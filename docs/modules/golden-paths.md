@@ -41,4 +41,15 @@ Una GitHub App y no un token personal: permisos mínimos, solo los repositorios 
 2. Generar una clave privada e instalar la App **solo en los repositorios de los proyectos**.
 3. Terraform: `github_app_id`, `golden_paths` y `TF_VAR_github_app_private_key` (la clave, nunca en un archivo del repositorio).
 
+## Conectar Azure DevOps (plan 15 · A6)
+
+Un proyecto cuyo `repo` en `golden_paths` es `org/proyecto/repositorio` recibe sus PR en **Azure Repos** ([`azure_devops.py`](../../backend/app/services/azure_devops.py)), con el mismo flujo, la misma revisión y el mismo check. No hace falta un PAT: se usa la **identidad administrada del API**.
+
+1. En la organización de Azure DevOps: *Organization settings → Users → Add users*, la identidad del API (`terraform output identity_principal_id`), nivel de acceso **Basic**.
+2. En el repositorio: *Contribute*, *Create branch* y *Contribute to pull requests* para esa identidad (o un grupo que la contenga).
+3. Política de la rama base: exigir PR y, si se quiere bloquear lo que no cumple, un *status check* `cloudops/guardrails`.
+4. Con `private = true` se verifica que el **proyecto** de Azure DevOps sea privado antes de escribir.
+
+Diferencias con GitHub: el check va como estado del commit (*Git commit statuses*), el PR se reconoce como `pullrequest/<n>` y, al fusionarse o abandonarse, la solicitud pasa a *fusionado* o *cerrado* igual que en GitHub.
+
 La rama principal de cada repositorio debe exigir PR: el permiso de contenido permitiría escribir en una rama sin proteger.

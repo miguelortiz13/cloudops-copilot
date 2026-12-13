@@ -32,10 +32,12 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterator, List, Optional
 
-AGENT_VERSION = "1.3.1"
+AGENT_VERSION = "1.4.0"
 SCHEMA = 1
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 MAX_EVENTS = 200
+# Solo estas etiquetas de cada workload viajan (plan 15, A5): producto, servicio, componente y dueño. Nunca todas.
+ETIQUETAS = ("app.kubernetes.io/part-of", "app.kubernetes.io/name", "app.kubernetes.io/component", "team", "owner")
 MAX_MESSAGE = 300
 TIMEOUT = 30
 MAX_LOGS = 10
@@ -204,6 +206,7 @@ def carga(tipo: str, w: Dict) -> Dict:
         deseadas, listas = spec.get("replicas", 1), estado.get("readyReplicas", 0)
     return {"kind": tipo, "namespace": w["metadata"]["namespace"], "name": w["metadata"]["name"],
             "desired": deseadas, "ready": listas, "created": w["metadata"].get("creationTimestamp"),
+            "labels": {k: str(v)[:120] for k, v in (w["metadata"].get("labels") or {}).items() if k in ETIQUETAS},
             "security": seguridad(spec.get("template", {}))}
 
 

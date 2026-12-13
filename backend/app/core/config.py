@@ -92,6 +92,11 @@ PIPELINE_DIR = BACKEND_DIR / "pipelines" / "inventory"
 # Cuenta de almacenamiento donde viven los estados de Terraform de la
 # organizacion. Vacia = la cobertura real de IaC queda desactivada.
 TFSTATE_ACCOUNT = os.getenv("TFSTATE_ACCOUNT", "").strip()
+# Costos desde exportaciones FOCUS en un storage (plan 15, A3): https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>.
+# Vacío = la consulta de Cost Management por suscripción de siempre.
+COST_EXPORT_URL = os.getenv("COST_EXPORT_URL", "").strip()
+# Hallazgos de fuentes corporativas (plan 15, A4): "defender", "policy" o ambas separadas por coma. Vacío = solo las reglas propias.
+HALLAZGOS_EXTERNOS = [f.strip().lower() for f in os.getenv("HALLAZGOS_EXTERNOS", "").split(",") if f.strip()]
 TFSTATE_CONTAINER = os.getenv("TFSTATE_CONTAINER", "tfstate")
 # Admite varias cuentas: "cuenta1,cuenta2/otro-contenedor". Sin contenedor
 # explicito se usa TFSTATE_CONTAINER. Es lo normal cuando cada proyecto guarda
@@ -118,6 +123,11 @@ DB_SERVER = os.getenv("DB_SERVER", "").strip()
 DB_NAME = os.getenv("DB_NAME", "").strip()
 # Una base serverless pausada tarda hasta un minuto en reanudarse.
 DB_RESUME_TIMEOUT_SECONDS = int(os.getenv("DB_RESUME_TIMEOUT_SECONDS", "90"))
+# Pool de conexiones del API (plan 15, D3): con los valores de SQLAlchemy (5 + 10, 30 s de espera) diez peticiones
+# lentas lo agotaban y el resto daba 500 tras 30 s. Esperar poco y responder 503 libera el hilo.
+DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
+DB_POOL_MAX_OVERFLOW = int(os.getenv("DB_POOL_MAX_OVERFLOW", "20"))
+DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "10"))
 AZURE_MANAGED_IDENTITY_CLIENT_ID = os.getenv("AZURE_MANAGED_IDENTITY_CLIENT_ID", "").strip()
 
 # ---------------------------------------------------------------------------
@@ -131,6 +141,10 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Embeddings de la base de conocimiento (app/ai/conocimiento.py). gemini-embedding-2 junta una lista en un solo vector.
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+# Azure OpenAI (LLM_PROVIDER=azure-openai, plan 15 A7): con la identidad administrada, sin clave.
+AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
+AZURE_OPENAI_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "").strip()
+AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT = os.getenv("AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT", "").strip()
 # Consultas al modelo por usuario (0 = sin limite). Ver app/llm/limits.py.
 LLM_MAX_REQUESTS_PER_HOUR = int(os.getenv("LLM_MAX_REQUESTS_PER_HOUR", "30"))
 LLM_MAX_REQUESTS_PER_DAY = int(os.getenv("LLM_MAX_REQUESTS_PER_DAY", "150"))

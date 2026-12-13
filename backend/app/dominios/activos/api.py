@@ -10,7 +10,6 @@ from app.core.audit import auditar
 from app.core.authz import Usuario, requiere
 from app.db import engine as db
 from app.dominios.activos import catalogo, golden_paths, servicio, solicitudes
-from app.services import github_app
 from app.llm.limits import exigir_cupo
 
 router = APIRouter(tags=["activos"])
@@ -83,6 +82,7 @@ class DatosServicio(BaseModel):
     runbook_url: Optional[str] = Field(default=None, max_length=300)
     check_url: Optional[str] = Field(default=None, max_length=300)
     project: Optional[str] = Field(default=None, max_length=120)
+    product: Optional[str] = Field(default=None, max_length=120)
     cluster: Optional[str] = Field(default=None, max_length=100)
     namespace: Optional[str] = Field(default=None, max_length=100)
 
@@ -97,6 +97,13 @@ def servicios(usuario: Usuario = requiere("lector")):
     """Los servicios del catálogo con su puntaje, y los proyectos y namespaces que todavía no tienen servicio."""
     _con_base()
     return catalogo.listar(usuario.alcance)
+
+
+@router.get("/api/activos/productos")
+def productos(usuario: Usuario = requiere("lector")):
+    """Producto → servicios del catálogo y microservicios descubiertos por sus etiquetas, con su dueño (plan 15, A5)."""
+    _con_base()
+    return catalogo.productos(usuario.alcance)
 
 
 @router.get("/api/activos/servicios/{slug}")
@@ -209,7 +216,8 @@ def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
     """
     _con_base()
     _exigir_proyecto(usuario, body.project)
-    if body.kind == "complemento" and not github_app.configurado():
+    repo = (golden_paths.proyectos().get(body.project) or {}).get("repo", "")
+    if body.kind == "complemento" and not golden_paths.cliente(repo).configurado():
         raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
     return _flujo(lambda: solicitudes.crear(usuario, body.kind, body.project, body.name, body.reason.strip(), body.path, body.size_gb,
                                             body.cost_usd))

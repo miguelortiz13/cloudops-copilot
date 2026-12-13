@@ -106,6 +106,7 @@ function rutas(role: Role): Record<string, Handler> {
       { url: 'https://tienda.contoso.example/salud', samples: 4032, failures: 9, availability_pct: 99.777, budget_consumed_pct: 44.6, budget_remaining_pct: 55.4, burn_1h: 0, burn_6h: 0.6, burning: false, met: true },
       { url: 'https://api.contoso.example/health', samples: 4032, failures: 31, availability_pct: 99.231, budget_consumed_pct: 153.8, budget_remaining_pct: -53.8, burn_1h: 33.3, burn_6h: 8.3, burning: true, met: false }] }),
     'GET /api/activos/servicios': () => ({ items: [], suggested: [{ project: 'Tienda', cluster: null, namespace: null, resources: 6 }] }),
+    'GET /api/activos/productos': () => ({ items: [] }),
     'GET /api/inicio/pendientes': () => ({ configured: true, actor: 'ana@contoso.example', items: [
       { type: 'incidente', title: '#31 PodCrashLooping · boutique', why: 'Severidad critica y sin responsable', urgency: 3, link: '#/operacion/incidentes/31', when: '2026-10-10T08:40:00Z' },
       { type: 'hallazgo', title: 'Acceso público a blobs · stdatosprod', why: 'Asignado a ti · vence el 2026-10-15', urgency: 2, link: '#/riesgo/hallazgos', when: null },
@@ -167,9 +168,10 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/incidents/3': () => ({ ...fx.incidentDetail, id: 3 }),
     'GET /api/secops/exposure': () => fx.riskExposure,
     'POST /api/iac/terraform-coverage': () => fx.terraformCoverage,
-    'GET /api/findings': () => hallazgos,
+    // Filtran y paginan como el API (plan 15, A2), sobre los datos que cambian los POST de abajo.
+    'GET /api/findings': (req) => fx.servirHallazgos(req.url(), hallazgos),
     'GET /api/compliance': () => fx.complianceStatus(),
-    'GET /api/compliance/assets': () => activos,
+    'GET /api/compliance/assets': (req) => fx.servirActivos(req.url(), activos),
     'GET /api/compliance/assets/export': () => new Respuesta(200, 'Activo,Clasificación\nkv-pagos-prod,Confidencial\n'),
     'GET /api/admin/database': () => (role === 'administrador' ? fx.adminDatabase : new Respuesta(403, { detail: 'Requiere administrador.' })),
     'GET /api/admin/audit': () => (role === 'administrador' ? auditoria : new Respuesta(403, { detail: 'Requiere administrador.' })),

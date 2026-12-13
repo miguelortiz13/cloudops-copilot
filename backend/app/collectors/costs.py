@@ -12,7 +12,7 @@ costo efectivo vendra de los exports FOCUS (fase 1, costos desde la base).
 
 from datetime import timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.collectors.common import Contexto, Resultado
@@ -54,10 +54,13 @@ def recolectar(ctx: Contexto, session: Session, nombre: str = "costs", fuente: s
             CostDaily.account_uid == cuenta, CostDaily.source == fuente, CostDaily.charge_date >= desde,
         ))
     filas = [f for f in resultado.filas if f.charge_date >= desde and f.account_uid in cubiertas]
-    for f in filas:
-        session.add(CostDaily(charge_date=f.charge_date, account_uid=f.account_uid, resource_uid=f.resource_uid,
-                              service_name=f.service_name, billed_cost=f.billed_cost, effective_cost=f.effective_cost,
-                              currency=f.currency, source=fuente))
+    # Una carga masiva (executemany del driver, ver app/db/engine.py): fila por fila con el ORM, que pide el id de
+    # cada una, era un viaje a la base por fila (316.000 filas, 7 minutos en SQL Server con 15.000 recursos).
+    valores = [{"charge_date": f.charge_date, "account_uid": f.account_uid, "resource_uid": f.resource_uid,
+                "service_name": f.service_name, "billed_cost": f.billed_cost, "effective_cost": f.effective_cost,
+                "currency": f.currency, "source": fuente} for f in filas]
+    if valores:
+        session.execute(insert(CostDaily), valores)
     session.flush()
 
     total = session.scalar(select(func.coalesce(func.sum(CostDaily.billed_cost), 0)).where(

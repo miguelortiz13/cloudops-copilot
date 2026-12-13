@@ -5,7 +5,7 @@ import { dateTime, money, number } from '../../lib/format';
 import { useApp } from '../../state/hooks';
 import { Card, Empty, ErrorState, Loading, Meter, Notice, PageHeader, Section, SeverityBadge, StatTile } from '../../components/ui';
 
-type Campo = 'name' | 'description' | 'owner' | 'repo_url' | 'runbook_url' | 'check_url' | 'project' | 'cluster' | 'namespace';
+type Campo = 'name' | 'description' | 'owner' | 'repo_url' | 'runbook_url' | 'check_url' | 'project' | 'product' | 'cluster' | 'namespace';
 type Datos = Record<Campo, string | null>;
 interface Control { id: string; label: string; ok: boolean | null; detail: string; fix: string | null }
 interface Servicio extends Datos {
@@ -18,11 +18,17 @@ interface Detalle extends Servicio {
   incidents: { id: number; title: string; severity: 'critica' | 'alta' | 'media'; status: string; opened_at: string }[];
 }
 interface Sugerido { project: string | null; cluster: string | null; namespace: string | null; resources: number }
+interface Producto {
+  name: string | null; score: number | null; owners: string[];
+  services: { slug: string; name: string; owner: string | null; score: number; resources_total: number }[];
+  discovered: { name: string; owner: string | null; resources: number; namespaces: string[] }[];
+}
 
 const CAMPOS: { k: Campo; label: string; hint?: string }[] = [
   { k: 'name', label: 'Nombre' }, { k: 'owner', label: 'Dueño', hint: 'Correo de la persona o nombre del equipo' },
   { k: 'description', label: 'Descripción' }, { k: 'repo_url', label: 'Repositorio', hint: 'URL https' },
   { k: 'runbook_url', label: 'Runbook', hint: 'URL https' }, { k: 'project', label: 'Tag Project', hint: 'Los recursos de nube con esta tag son del servicio' },
+  { k: 'product', label: 'Producto', hint: 'Tag Product o etiqueta app.kubernetes.io/part-of: sus componentes llevan el nombre del servicio en la tag Service' },
   { k: 'cluster', label: 'Clúster', hint: 'Junto con el namespace' }, { k: 'namespace', label: 'Namespace' },
   { k: 'check_url', label: 'URL del chequeo', hint: 'La misma de Plataforma → Ajustes → Chequeos HTTP: de ahí sale su SLO' },
 ];
@@ -47,7 +53,7 @@ function Formulario({ inicial, slug, onListo, onCancelar }: { inicial: Partial<D
     }
   };
   return (
-    <Card title={slug ? 'Editar servicio' : 'Nuevo servicio'} subtitle="Se reconoce por la tag Project, por su clúster y namespace o por la URL de su chequeo: al menos uno.">
+    <Card title={slug ? 'Editar servicio' : 'Nuevo servicio'} subtitle="Se reconoce por la tag Project, por su producto (y su nombre en la tag Service), por su clúster y namespace o por la URL de su chequeo: al menos uno.">
       <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
         <div className="grid grid-2" style={{ gap: 12 }}>
           {CAMPOS.map((c) => (
@@ -74,6 +80,50 @@ const Puntaje = ({ s }: { s: Servicio }) => (
     <span className="secondary" style={{ fontSize: 12 }}>{s.score} % · {s.passed} de {s.applicable}</span>
   </div>
 );
+
+/**
+ * Producto → servicios (plan 15, A5): lo registrado con su madurez y los microservicios que el inventario descubre por sus
+ * etiquetas (app.kubernetes.io/part-of y name) o tags (Product, Service), con su equipo.
+ */
+function Productos({ onRegistrar }: { onRegistrar?: (n: Partial<Datos>) => void }) {
+  const { data } = useApi<{ items: Producto[] }>('productos', () => get('/api/activos/productos'));
+  const items = (data?.items ?? []).filter((p) => p.name || p.discovered.length);
+  if (!items.length) return null;
+  return (
+    <Section title="Por producto" description="Servicios del catálogo y microservicios descubiertos por sus etiquetas de Kubernetes o tags, con su equipo.">
+      <div className="stack" style={{ gap: 16 }}>
+        {items.map((p) => (
+          <Card key={p.name ?? '-'} title={p.name ?? 'Sin producto'} flush
+                subtitle={[p.owners.length ? `Equipos: ${p.owners.join(', ')}` : 'Sin dueño', p.score != null ? `madurez ${p.score} %` : null].filter(Boolean).join(' · ')}>
+            <div className="table-wrap">
+              <table className="table" aria-label={`Servicios de ${p.name ?? 'sin producto'}`}>
+                <tbody>
+                  {p.services.map((s) => (
+                    <tr key={s.slug}>
+                      <td><a className="primary-cell" href={`#/activos/servicios/${s.slug}`}>{s.name}</a><span className="sub">{s.owner ?? 'sin dueño'}</span></td>
+                      <td className="num secondary">{number(s.resources_total)} recursos</td>
+                      <td className="secondary">{s.score} %</td>
+                      <td />
+                    </tr>
+                  ))}
+                  {p.discovered.map((d) => (
+                    <tr key={`d-${d.name}`}>
+                      <td><span className="primary-cell">{d.name}</span><span className="sub">{d.owner ?? 'sin dueño'} · descubierto{d.namespaces.length ? ` en ${d.namespaces.join(', ')}` : ''}</span></td>
+                      <td className="num secondary">{number(d.resources)} recursos</td>
+                      <td className="secondary">sin registrar</td>
+                      <td>{onRegistrar && <button className="btn btn-ghost btn-sm" aria-label={`Registrar ${d.name}`}
+                        onClick={() => onRegistrar({ name: d.name, product: p.name, owner: d.owner })}>Registrar</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </Section>
+  );
+}
 
 /** Activos → Servicios (fase 8.2, plan 13): cada servicio con su dueño, su costo, sus riesgos y qué le falta para madurar. */
 export function ServicesPage({ slug, onServicio, onRecurso, onIncidente }: {
@@ -116,6 +166,7 @@ function Lista({ onServicio }: { onServicio: (slug: string | null) => void }) {
             </div>
           </Card>
         )}
+        <Productos onRegistrar={can('operador') ? (n) => { setNuevo(n); window.scrollTo?.(0, 0); } : undefined} />
         {data.suggested.length > 0 && (
           <Section title="Por registrar" description="Proyectos (tag Project) y namespaces que existen en la nube y no tienen servicio.">
             <Card flush>

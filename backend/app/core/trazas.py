@@ -4,7 +4,7 @@ OpenTelemetry para IA generativa (https://opentelemetry.io/docs/specs/semconv/ge
 
 Una traza por respuesta del agente (`invoke_agent`) o por llamada directa al modelo (`chat`): el span raíz
 con los totales y un span por turno del modelo y por herramienta (tokens, latencia, tamaño del resultado,
-error). Se guardan en DATA_DIR/trazas/AAAA-MM.jsonl, sin abrir la base y sin servicio externo; las lee
+error). Se guardan en DATA_DIR/trazas/AAAA-MM.<escritor>.jsonl (app/core/jsonl.py), sin abrir la base y sin servicio externo; las lee
 Plataforma → IA. No se guarda el texto de la pregunta ni de la respuesta: solo su tamaño.
 """
 
@@ -14,7 +14,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from app.core import config
+from app.core import config, jsonl
 
 # Dominio de cada uso del modelo (el prefijo de `uso`), para agrupar en Plataforma → IA.
 DOMINIO = {"asistente": "inicio", "resumen": "inicio", "agente": "inicio", "chat": "inicio", "activos": "activos",
@@ -67,11 +67,7 @@ def registrar(traza_id: str, operacion: str, uso: str, proveedor: str, modelo: s
                  **({"error.type": error[:300]} if error else {})},
              "spans": spans}
     try:
-        carpeta = _carpeta()
-        carpeta.mkdir(parents=True, exist_ok=True)
-        # shortcut: append sin bloqueo entre procesos, como el registro de avisos; pasar a una tabla si crece.
-        with open(carpeta / f"{inicio:%Y-%m}.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(traza, ensure_ascii=False, default=str) + "\n")
+        jsonl.anotar(_carpeta(), f"{inicio:%Y-%m}", traza)  # un archivo por réplica o job (plan 15, A1)
     except OSError as exc:
         print(f"[trazas] No se pudo guardar la traza {traza_id}: {exc}")
 
@@ -80,13 +76,7 @@ def leer(dias: int = 7, ahora: Optional[datetime] = None) -> List[Dict[str, Any]
     ahora = ahora or datetime.now(timezone.utc)
     desde = (ahora - timedelta(days=dias)).isoformat()
     meses = sorted({(ahora - timedelta(days=d)).strftime("%Y-%m") for d in range(0, dias + 1, 28)} | {ahora.strftime("%Y-%m")})
-    filas: List[Dict[str, Any]] = []
-    for mes in meses:
-        try:
-            with open(_carpeta() / f"{mes}.jsonl", encoding="utf-8") as f:
-                filas += [json.loads(linea) for linea in f if linea.strip()]
-        except FileNotFoundError:
-            continue
+    filas = jsonl.leer(_carpeta(), meses)
     return sorted((t for t in filas if t["start"] >= desde), key=lambda t: t["start"], reverse=True)
 
 

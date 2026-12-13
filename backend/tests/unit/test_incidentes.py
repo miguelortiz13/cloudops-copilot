@@ -52,7 +52,7 @@ def base(tmp_path, monkeypatch):
 def incidente(i):
     with db.session_scope() as s:
         x = s.get(Incident, i)
-        return SimpleNamespace(**{c: getattr(x, c) for c in ("status", "severity", "title", "alerts", "diagnosis",
+        return SimpleNamespace(**{c: getattr(x, c) for c in ("id", "source", "cluster", "status", "severity", "title", "alerts", "diagnosis",
                                                             "diagnosis_status", "diagnosis_tools", "resolved_at")})
 
 
@@ -178,3 +178,43 @@ def test_ruta_de_ingesta_exige_su_token_y_diagnostica_en_segundo_plano(monkeypat
         assert c.get("/api/incidents/999").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def alerta_azure(condicion="Fired", **kw):
+    """Common Alert Schema de un action group: una regla de Prometheus administrado sobre un AKS."""
+    aks = "/subscriptions/1/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod-01"
+    return {"schemaId": "azureMonitorCommonAlertSchema", "data": {
+        "essentials": {"alertRule": "KubePodCrashLooping", "severity": "Sev1", "monitorCondition": condicion, "signalType": "Metric",
+                       "monitoringService": "Prometheus", "alertTargetIDs": [aks], "firedDateTime": AHORA.isoformat(),
+                       "description": "Un pod reinicia en bucle", **kw},
+        "alertContext": {"labels": {"namespace": "pagos", "pod": "api-7d9f"}, "annotations": {"summary": "api-7d9f reinicia"}}}}
+
+
+def test_azure_monitor_entra_como_incidente_y_su_resolucion_lo_cierra(monkeypatch):
+    """Plan 15, A4: la misma ingesta que Alertmanager (silencios, agrupación, asignación), con su origen."""
+    monkeypatch.setattr(incidentes, "diagnosticar", lambda i, cred: None)
+    monkeypatch.setattr(incidentes, "reportar", lambda i: None)
+    app.dependency_overrides[deps.services] = lambda: SimpleNamespace(azure=SimpleNamespace(azure_credentials=None))
+    c = TestClient(app)
+    try:
+        monkeypatch.setenv("ALERTS_INGEST_TOKEN", "t0k3n")
+        assert c.post("/api/alerts/azure-monitor?token=otro", json=alerta_azure()).status_code == 401
+        assert c.post("/api/alerts/azure-monitor?token=t0k3n", json={"schemaId": "otro"}).status_code == 400
+        r = c.post("/api/alerts/azure-monitor?token=t0k3n", json=alerta_azure())  # un action group no manda cabeceras
+        assert r.status_code == 202 and r.json()["action"] == "nuevo"
+        i = incidente(r.json()["incident"])
+        assert (i.source, i.cluster, i.severity) == ("azure-monitor", "aks-prod-01", "alta")
+        assert i.alerts[0]["labels"]["namespace"] == "pagos" and i.alerts[0]["summary"] == "api-7d9f reinicia"
+        r = c.post("/api/alerts/azure-monitor", json=alerta_azure("Resolved"), headers={"Authorization": "Bearer t0k3n"})
+        assert r.json()["action"] == "resuelto" and incidente(i.id).status == "resuelto"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_una_alerta_de_metricas_de_una_vm_lleva_el_recurso_y_no_un_cluster():
+    payload, cluster = incidentes.de_azure_monitor({"schemaId": "azureMonitorCommonAlertSchema", "data": {"essentials": {
+        "alertRule": "CPU alta", "severity": "Sev3", "monitorCondition": "Fired",
+        "alertTargetIDs": ["/subscriptions/1/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm-pos-01"]}}})
+    etiquetas = payload["alerts"][0]["labels"]
+    assert cluster is None and etiquetas["resource"] == "vm-pos-01" and etiquetas["severity"] == "info"
+    assert payload["groupKey"] == "CPU alta:/subscriptions/1/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-pos-01"

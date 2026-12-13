@@ -33,6 +33,9 @@ class ProveedorEnMemoria:
     cuentas_fallidas_costos: Set[str] = field(default_factory=set)
     cuentas_denegadas_costos: Set[str] = field(default_factory=set)
     reglas_sin_evidencia: Set[str] = field(default_factory=set)
+    # Fuentes externas (Defender, Policy; plan 15, A4): sus reglas y las que no respondieron.
+    reglas_externas: Dict[str, Dict] = field(default_factory=dict)
+    fuentes_caidas: Set[str] = field(default_factory=set)
 
     # Lo que se pidió, para las aserciones.
     pedidos: Dict[str, list] = field(default_factory=dict)
@@ -77,8 +80,11 @@ class ProveedorEnMemoria:
     def evaluar_reglas(self, cuentas: Sequence[str]) -> ResultadoSeguridad:
         requiere(self, Capacidad.SEGURIDAD)
         cuentas = self._propias(cuentas)
-        return ResultadoSeguridad([h for h in self.hallazgos if h.account_uid in cuentas and h.rule_id not in self.reglas_sin_evidencia],
-                                  frozenset(self.reglas_sin_evidencia))
+        caida = tuple(f"{f}:" for f in self.fuentes_caidas) or ("\0",)
+        return ResultadoSeguridad([h for h in self.hallazgos if h.account_uid in cuentas and h.rule_id not in self.reglas_sin_evidencia
+                                   and not h.rule_id.startswith(caida)],
+                                  frozenset(self.reglas_sin_evidencia), reglas_externas=dict(self.reglas_externas),
+                                  fuentes_sin_evidencia=frozenset(self.fuentes_caidas))
 
     def recursos_gestionados(self) -> FrozenSet[str]:
         requiere(self, Capacidad.IAC)

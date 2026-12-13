@@ -118,6 +118,65 @@ variable "role_members" {
   }
 }
 
+variable "private_network" {
+  description = "Despliegue corporativo (plan 15, A7): VNet, entorno de Container Apps interno, endpoints privados y Front Door Premium con WAF como unica entrada. Requiere web_image."
+  type        = bool
+  default     = false
+}
+
+variable "vnet_address_space" {
+  description = "Rango de la VNet (/16): /23 para Container Apps y /24 para endpoints privados. Debe no chocar con las redes de la empresa."
+  type        = string
+  default     = "10.60.0.0/16"
+}
+
+variable "web_image" {
+  description = "Imagen del panel (frontend/Dockerfile, construida con VITE_API_URL=/) para private_network. Vacio sin red privada."
+  type        = string
+  default     = ""
+}
+
+variable "waf_mode" {
+  description = "Modo del WAF de Front Door: Detection para observar la primera semana, Prevention para bloquear."
+  type        = string
+  default     = "Prevention"
+
+  validation {
+    condition     = contains(["Detection", "Prevention"], var.waf_mode)
+    error_message = "Detection o Prevention."
+  }
+}
+
+variable "openai" {
+  description = "Azure OpenAI (plan 15, A7): cuenta, despliegue de chat y de embeddings; el API pasa a LLM_PROVIDER=azure-openai con su identidad. null = sin Azure OpenAI."
+  type = object({
+    location           = string
+    chat_model         = optional(string, "gpt-4.1-mini")
+    chat_version       = optional(string, "2025-04-14")
+    chat_capacity      = optional(number, 50)
+    embeddings_model   = optional(string, "text-embedding-3-small")
+    embeddings_version = optional(string, "1")
+  })
+  default = null
+}
+
+variable "api_min_replicas" {
+  description = "Replicas minimas del API. 0 = escala a cero sin trafico (laboratorio); en produccion, 2 o mas (plan 15, A1)."
+  type        = number
+  default     = 0
+}
+
+variable "api_max_replicas" {
+  description = "Replicas maximas del API. Con mas de una, cupos, tokens MCP y registros ya son compartidos (plan 15, A1)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.api_max_replicas >= 1 && var.api_max_replicas >= var.api_min_replicas
+    error_message = "api_max_replicas debe ser al menos 1 y no menor que api_min_replicas."
+  }
+}
+
 variable "access_review_enabled" {
   description = <<-EOT
     Revisión trimestral de accesos (fase 8.4): da a la identidad del API el permiso de Microsoft Graph
@@ -229,7 +288,8 @@ variable "github_app_private_key" {
 
 variable "golden_paths" {
   description = <<-EOT
-    Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR, su rama base, entorno y
+    Proyectos que pueden pedir infraestructura: proyecto => repositorio donde se abre el PR (GitHub dueño/repo o Azure DevOps
+    org/proyecto/repo, con la identidad del API como usuario de la organización), su rama base, entorno y
     regiones. private = true solo si el repositorio lo es: entonces la tag Owner lleva el correo de quien pide.
     container_app_environment: referencia HCL al entorno de Container Apps del proyecto (p. ej. module.cae.id); sin ella
     no se ofrece el camino "servicio".
@@ -248,8 +308,8 @@ variable "golden_paths" {
   default = {}
 
   validation {
-    condition     = alltrue([for n, p in var.golden_paths : can(regex("^[a-z][a-z0-9]{1,14}$", n)) && can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", p.repo))])
-    error_message = "Cada proyecto lleva un nombre en minúsculas sin guiones y repo con el formato dueño/repositorio."
+    condition     = alltrue([for n, p in var.golden_paths : can(regex("^[a-z][a-z0-9]{1,14}$", n)) && can(regex("^[A-Za-z0-9-]+/([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+$", p.repo))])
+    error_message = "Cada proyecto lleva un nombre en minúsculas sin guiones y repo como dueño/repositorio (GitHub) u org/proyecto/repositorio (Azure DevOps)."
   }
 }
 
@@ -282,6 +342,40 @@ variable "sql_location" {
   default     = "centralus"
 }
 
+
+variable "cost_export_url" {
+  description = "Exportacion FOCUS de Cost Management (plan 15, A3): https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>. Vacio = consulta por suscripcion."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.cost_export_url == "" || can(regex("^https://[a-z0-9]+\\.blob\\.core\\.windows\\.net/[a-z0-9-]+", var.cost_export_url))
+    error_message = "cost_export_url debe ser https://<cuenta>.blob.core.windows.net/<contenedor>[/<prefijo>]."
+  }
+}
+
+variable "cost_export_storage_account_id" {
+  description = "Id de la cuenta de storage de la exportacion de costos: se le da Storage Blob Data Reader a la identidad del API. Vacio = el rol se asigna aparte."
+  type        = string
+  default     = ""
+}
+
+variable "findings_external_sources" {
+  description = "Fuentes de hallazgos ademas de las reglas propias (plan 15, A4): \"defender\" (Defender for Cloud) y/o \"policy\" (Azure Policy)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for f in var.findings_external_sources : contains(["defender", "policy"], f)])
+    error_message = "Solo \"defender\" y \"policy\"."
+  }
+}
+
+variable "inventory_cron" {
+  description = "Inventario por hora, p. ej. \"30 * * * *\" (plan 15, A3). Vacio = solo el job diario. Evitar la hora del job diario."
+  type        = string
+  default     = ""
+}
 
 variable "collector_cron" {
   description = "Horario del recolector diario (cron, UTC). Por defecto 06:00 UTC: Cost Management ya consolidó el día anterior. Debe ser diario a una hora fija: el API calcula con esa hora cuándo vencen las vistas precalculadas."

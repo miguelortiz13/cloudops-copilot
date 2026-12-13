@@ -155,7 +155,7 @@ def _aprobar(id_: int, actor: str, comentario: Optional[str], auto: bool = False
                 decided_at=datetime.now(timezone.utc), auto_approved=auto)
     r = detalle(id_)
     if r["kind"] == "complemento":
-        if not gp.github_app.configurado():
+        if not gp.cliente(gp.proyectos()[r["project"]]["repo"]).configurado():
             _registrar(id_, POLITICA, "error", "La GitHub App no está configurada: el PR se abre al reintentar.")
             return detalle(id_)
         abierto = gp.abrir(id_)

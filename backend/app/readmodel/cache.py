@@ -7,7 +7,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from app.core import config
 
@@ -45,9 +45,25 @@ def _ruta(llave: str) -> Path:
     return directorio() / (hashlib.sha1(llave.encode()).hexdigest() + ".json")
 
 
+# Cada vista ya parseada, hasta que su archivo cambie (plan 15, A2): con 15.000 recursos el inventario son 10 MB que
+# cada petición leía del File Share y parseaba (1,5 s por visita bajo carga). Las vistas no se modifican en sitio.
+_parseadas: Dict[str, Tuple[Tuple[int, int], Any]] = {}
+MAX_PARSEADAS = 64
+
+
 def leer(llave: str) -> Optional[Any]:
+    ruta = _ruta(llave)
     try:
-        contenido = json.loads(_ruta(llave).read_text(encoding="utf-8"))
+        estado = ruta.stat()
+        marca = (estado.st_mtime_ns, estado.st_size)
+        guardada = _parseadas.get(llave)
+        if guardada is not None and guardada[0] == marca:
+            contenido = guardada[1]
+        else:
+            contenido = json.loads(ruta.read_text(encoding="utf-8"))
+            if len(_parseadas) >= MAX_PARSEADAS:
+                _parseadas.pop(next(iter(_parseadas)), None)  # la más vieja: el orden de inserción del dict
+            _parseadas[llave] = (marca, contenido)
     except (OSError, ValueError):
         return None
     if contenido.get("key") != llave or contenido.get("expires", 0) < time.time():

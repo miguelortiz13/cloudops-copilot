@@ -41,7 +41,7 @@ module "k8s_watch" {
   name                         = "caj-${local.base}-k8s-watch"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
-  container_app_environment_id = module.cae.id
+  container_app_environment_id = local.cae_id
   tags                         = local.tags
 
   cron_expression            = var.kubernetes_watch_cron
@@ -55,12 +55,13 @@ module "k8s_watch" {
   command = ["python", "-m", "app.collectors.k8s_watch"]
   volumes = { (local.data_share) = local.data_mount_path }
   env = {
+    CLOUDOPS_ESCRITOR                = "k8s-watch"
     AZURE_MANAGED_IDENTITY_CLIENT_ID = module.api_identity.client_id
     K8S_CLUSTERS                     = join(",", sort(var.kubernetes_clusters))
     K8S_SNAPSHOT_ACCOUNT             = module.storage.name
     DATA_DIR                         = local.data_mount_path
     APP_NAME                         = var.app_display_name
-    FRONTEND_URL                     = module.web.url
+    FRONTEND_URL                     = local.frontend_url
     # Chequeos HTTP (app/collectors/chequeos.py): una URL que falla dos veces seguidas se publica como alerta en el
     # API, con el mismo token de Alertmanager, y entra como incidente.
     API_URL = module.api.url

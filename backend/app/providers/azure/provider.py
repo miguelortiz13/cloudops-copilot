@@ -13,11 +13,12 @@ vive lo que es propio de Azure y antes estaba en los recolectores:
 """
 
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from app.compliance.catalog import CONSULTA_DE_TIPO, REGLAS
+from app.core import config
 from app.providers.azure.types import canonical_type
 from app.providers.base import (
     Capacidad, CapacidadNoSoportada, Cobertura, CostoDiario, Creacion, Cuenta, Hallazgo, ProveedorError, Recurso,
@@ -69,9 +70,10 @@ def _fecha(valor: Any) -> Optional[datetime]:
 class AzureProvider:
     nombre = PROVEEDOR
 
-    def __init__(self, inventory, cost, secops, tfstate=None, espera_reintento: Optional[float] = None):
+    def __init__(self, inventory, cost, secops, tfstate=None, espera_reintento: Optional[float] = None, exportaciones=None):
         self._inventory = inventory
         self._cost = cost
+        self._exportaciones = exportaciones  # ExportacionesFocus, o None: consulta de Cost Management
         self._secops = secops
         self._tfstate = tfstate
         self._espera = ESPERA_REINTENTO_SEGUNDOS if espera_reintento is None else espera_reintento
@@ -88,6 +90,10 @@ class AzureProvider:
         tfstate = tfstate_service.TfStateService(azure) if tfstate_service.ENABLED else None
         if tfstate is not None:
             inventario.attach_tfstate(tfstate)
+        if config.COST_EXPORT_URL and "exportaciones" not in kw:
+            from app.providers.azure.exportaciones import ExportacionesFocus
+
+            kw["exportaciones"] = ExportacionesFocus(config.COST_EXPORT_URL, azure.azure_credentials)
         return cls(inventario, CostService(azure), SecOpsService(azure), tfstate, **kw)
 
     def capacidades(self) -> FrozenSet[Capacidad]:
@@ -149,10 +155,26 @@ class AzureProvider:
         cobertura["denied"] = (cobertura.get("denied") or []) + ((segunda.get("coverage") or {}).get("denied") or [])
         return filas, cobertura, len(recuperadas)
 
+    def _costos_de_exportaciones(self, subs: List[str], dias: int) -> ResultadoCostos:
+        """Todas las suscripciones de una vez desde las exportaciones FOCUS (plan 15, A3): sin consultas por suscripción."""
+        from app.providers.azure.exportaciones import ErrorExportacion
+
+        try:
+            sumas = self._exportaciones.leer(subs, date.today() - timedelta(days=dias))
+        except (ErrorExportacion, OSError) as exc:
+            raise ProveedorError(f"No se pudieron leer las exportaciones de costos: {exc}") from exc
+        filas = [CostoDiario(charge_date=d, account_uid=account_uid(s), resource_uid=resource_uid(r) if r else "", service_name=srv,
+                             billed_cost=round(facturado, 6), effective_cost=round(efectivo, 6), currency=moneda)
+                 for (d, s, r, srv), (facturado, efectivo, moneda) in sumas.items()]
+        # La exportación cubre el alcance de facturación entero: una suscripción sin filas no tuvo gasto, no falló.
+        return ResultadoCostos(filas, Cobertura(cubiertas=[account_uid(s) for s in subs]))
+
     def costos_diarios(self, cuentas: Sequence[str], dias: int) -> ResultadoCostos:
         subs = [suscripcion_de(c) for c in cuentas]
         if not subs:
             return ResultadoCostos([], Cobertura())
+        if self._exportaciones is not None:
+            return self._costos_de_exportaciones(subs, dias)
         crudas, cobertura, recuperadas = self._consultar_costos(subs, dias)
         cubiertas = {s.lower() for s in cobertura.get("covered") or []}
 
@@ -198,7 +220,37 @@ class AzureProvider:
                 details={k: item[k] for k in CAMPOS_DETALLE if item.get(k) is not None},
             )
             hallazgos[(h.rule_id, h.resource_uid)] = h
-        return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia)
+        externos = self._externos(subs) if config.HALLAZGOS_EXTERNOS else None
+        if externos is None:
+            return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia)
+        for e in externos.hallazgos:
+            h = Hallazgo(rule_id=e["rule_id"], resource_uid=resource_uid(e["resource_id"]), account_uid=account_uid(e["subscription"]),
+                         severity=e["severity"], details=e["details"])
+            hallazgos[(h.rule_id, h.resource_uid)] = h
+        return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia, reglas_externas=externos.reglas,
+                                  fuentes_sin_evidencia=frozenset(externos.fuentes_sin_evidencia))
+
+    def _externos(self, subs: List[str]):
+        """Defender for Cloud y Azure Policy desde Resource Graph (plan 15, A4)."""
+        from app.providers.azure import externos
+
+        azure = self._inventory.azure
+
+        def definicion(definicion_id: str) -> Optional[Dict[str, Any]]:
+            """Nombre y descripción de una definición de Policy (integrada o propia); None si no se puede leer."""
+            import requests
+
+            try:
+                token = azure.azure_credentials.get_token("https://management.azure.com/.default").token
+                r = requests.get(f"https://management.azure.com{definicion_id}", params={"api-version": "2023-04-01"},
+                                 headers={"Authorization": f"Bearer {token}"}, timeout=20)
+                return (r.json().get("properties") or {}) if r.status_code == 200 else None
+            except Exception:  # noqa: BLE001 — sin nombre legible, el hallazgo entra igual con su referencia
+                return None
+
+        return externos.leer(config.HALLAZGOS_EXTERNOS,
+                             lambda kql: azure.query_azure_resource_graph(kql, bypass_cache=True, subscriptions=subs, raise_errors=True),
+                             definicion)
 
     # ------------------------------------------------------------ IaC y actividad
 

@@ -47,6 +47,8 @@ PUBLIC_PATHS = {
     "/api/teams/webhook",
     # La llama Alertmanager: se autentica con su propio token (routers/incidents.py).
     "/api/alerts/alertmanager",
+    # La llama un action group de Azure Monitor: el mismo token de ingesta, en ?token= (routers/incidents.py).
+    "/api/alerts/azure-monitor",
     # La corrida semanal de evals (GitHub Actions): mismo token de ingesta (app/dominios/plataforma/api.py).
     "/api/ia/evals/ingesta",
     # Servidor MCP: se autentica con su propio token de Lector (app/dominios/plataforma/mcp.py).

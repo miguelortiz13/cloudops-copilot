@@ -9,8 +9,8 @@ y el panel vuelve a las vistas en vivo.
 
 import csv
 import io
-from datetime import date
-from typing import List, Literal, Optional
+from datetime import date, timedelta
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
@@ -80,13 +80,35 @@ def history_kpis(days: int = queries.DIAS_KPI_POR_DEFECTO):
         raise _no_disponible(exc)
 
 
+ESTADOS = {"activos": ("abierto", "asumido"), "aceptado": ("aceptado",), "resuelto": ("resuelto",), "abierto": ("abierto",),
+           "asumido": ("asumido",)}
+
+
 @router.get("/api/findings")
-def list_findings(usuario: Usuario = requiere("lector")):
+def list_findings(accounts: Optional[str] = None,
+                  estado: str = Query(default="todos", pattern="^(todos|activos|abierto|asumido|aceptado|resuelto)$"),
+                  pagina: int = Query(default=1, ge=1), por_pagina: int = Query(default=100, ge=1, le=500),
+                  usuario: Usuario = requiere("lector")):
+    """
+    Hallazgos gestionados, filtrados y paginados en el servidor (plan 15, A2): con miles, la lista completa eran varios MB.
+    Los conteos por estado y los que vencen pronto son del alcance y del filtro de cuentas, no de la página.
+    """
     _guardia()
     try:
-        return service.hallazgos_de(usuario.alcance)
+        datos = service.hallazgos_de(usuario.alcance)
     except db.DatabaseUnavailable as exc:
         raise _no_disponible(exc)
+    cuentas = set(_cuentas_del_filtro(accounts) or [])
+    todos = [h for h in datos["items"] if not cuentas or h["account_uid"] in cuentas]
+    conteo: Dict[str, int] = {}
+    for h in todos:
+        conteo[h["status"]] = conteo.get(h["status"], 0) + 1
+    limite = (date.today() + timedelta(days=14)).isoformat()
+    pronto = sum(1 for h in todos if h["status"] == "aceptado" and h.get("accepted_until") and str(h["accepted_until"])[:10] <= limite)
+    elegidos = todos if estado == "todos" else [h for h in todos if h["status"] in ESTADOS[estado]]
+    inicio = (pagina - 1) * por_pagina
+    return {**{k: v for k, v in datos.items() if k != "items"}, "items": elegidos[inicio:inicio + por_pagina], "total": len(elegidos),
+            "by_status": conteo, "expiring_soon": pronto, "page": pagina, "per_page": por_pagina}
 
 
 @router.get("/api/findings/{finding_id}/events")
@@ -125,11 +147,16 @@ def change_finding_status(finding_id: int, body: CambioDeEstado, usuario: Usuari
 
 
 @router.get("/api/inventory/report")
-def inventory_report():
-    """Inventario de todas las nubes por cuenta, tipo y región, con gasto y cobertura de Terraform (precalculado)."""
+def inventory_report(accounts: Optional[str] = None):
+    """
+    Inventario de todas las nubes por cuenta, tipo y región, con gasto y cobertura de Terraform (precalculado). Sin la
+    lista de recursos (está en /api/activos/recursos y en el CSV); con `accounts`, solo esas cuentas.
+    """
+    from app.readmodel import inventario
+
     _guardia()
     try:
-        return service.inventario_multinube()
+        return inventario.para_el_panel(service.inventario_multinube(), set(_cuentas_del_filtro(accounts) or []))
     except db.DatabaseUnavailable as exc:
         raise _no_disponible(exc)
 

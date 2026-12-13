@@ -53,6 +53,9 @@ try:
         monkeypatch.setattr(revision, "_miembros", _sin_graph)
         revision._olvidar()
         accesos._olvidar()
+        from app.dominios.activos import catalogo
+
+        catalogo._olvidar()
 
     @pytest.fixture(autouse=True)
     def _ajustes_aislados(monkeypatch, tmp_path):

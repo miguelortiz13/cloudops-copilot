@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { download, get } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
 import { dateTime, money, number } from '../../lib/format';
-import type { CountBy, InventoryReport as Reporte, InventoryReportAccount, InventoryReportProvider } from '../../lib/types';
+import type { CountBy, InventoryReport as Reporte, InventoryReportProvider } from '../../lib/types';
 import { useApp } from '../../state/hooks';
 import { Card, ErrorState, Loading, Notice, Section, StatTile } from '../../components/ui';
 
@@ -12,14 +12,15 @@ import { Card, ErrorState, Loading, Notice, Section, StatTile } from '../../comp
  * calculado el recolector diario: abrirlo no consulta la nube ni despierta la base.
  */
 export function InventoryReport() {
-  const { toast, inScope, accountScope } = useApp();
-  const { data, error, loading, refreshing, reload } = useApi<Reporte>('inventory-report', () => get('/api/inventory/report'));
+  const { toast, accountScope, accountKey } = useApp();
+  // El servidor filtra por cuentas y rehace la tarjeta de una nube filtrada a medias (plan 15, A2): ya no manda los recursos.
+  const filtro = accountScope.length ? `?accounts=${encodeURIComponent(accountScope.join(','))}` : '';
+  const { data, error, loading, refreshing, reload } = useApi<Reporte>(`inventory-report:${accountKey}`, () => get(`/api/inventory/report${filtro}`));
   const [exporting, setExporting] = useState(false);
 
   async function exportar() {
     setExporting(true);
     try {
-      const filtro = accountScope.length ? `?accounts=${encodeURIComponent(accountScope.join(','))}` : '';
       await download(`/api/inventory/report/export${filtro}`, undefined, 'inventario-multinube.csv');
     } catch (e) {
       toast(`No se pudo exportar: ${e instanceof Error ? e.message : String(e)}`);
@@ -33,16 +34,8 @@ export function InventoryReport() {
   if (!data) return null;
   if (!data.providers.length) return <Notice>El recolector diario todavía no registró recursos.</Notice>;
 
-  // Filtro del panel: cuentas y recursos del alcance; la tarjeta de una nube
-  // filtrada a medias se recalcula con lo que queda.
-  const cuentas = data.accounts.filter((c) => inScope(c.uid));
-  const recursos = data.resources.filter((r) => inScope(r.account_uid));
-  const nubes = data.providers
-    .filter((p) => cuentas.some((c) => c.provider === p.name))
-    .map((p) => {
-      const propias = cuentas.filter((c) => c.provider === p.name);
-      return propias.length === p.accounts ? p : resumir(p, propias, recursos.filter((r) => r.provider === p.name));
-    });
+  const cuentas = data.accounts;
+  const nubes = data.providers;
 
   return (
     <Section
@@ -74,27 +67,6 @@ export function InventoryReport() {
       </div>
     </Section>
   );
-}
-
-function contar(valores: string[]): CountBy[] {
-  const conteo = new Map<string, number>();
-  for (const v of valores) conteo.set(v, (conteo.get(v) ?? 0) + 1);
-  return [...conteo].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).slice(0, 8);
-}
-
-function resumir(p: InventoryReportProvider, cuentas: InventoryReportAccount[], recursos: Reporte['resources']): InventoryReportProvider {
-  const conGasto = cuentas.filter((c) => c.cost_30d !== null);
-  return {
-    ...p,
-    accounts: cuentas.length,
-    resources: recursos.length,
-    cost_30d: conGasto.length ? Math.round(conGasto.reduce((t, c) => t + (c.cost_30d ?? 0), 0) * 100) / 100 : null,
-    open_findings: cuentas.reduce((t, c) => t + c.open_findings, 0),
-    in_iac: recursos.filter((r) => r.in_iac === true).length,
-    iac_known: recursos.some((r) => r.in_iac !== null),
-    by_type: contar(recursos.map((r) => r.type)),
-    by_region: contar(recursos.map((r) => r.region ?? 'global')),
-  };
 }
 
 function Nube({ p, refreshing }: { p: InventoryReportProvider; refreshing: boolean }) {

@@ -21,7 +21,8 @@ describe('Activos → Servicios', () => {
   beforeEach(() => { clearApiCache(); vi.clearAllMocks(); });
 
   it('lista con su puntaje y registra lo que falta con los datos puestos', async () => {
-    api.get.mockResolvedValue({ items: [servicio], suggested: [{ project: 'Pagos', cluster: null, namespace: null, resources: 4 }] });
+    api.get.mockImplementation(async (path: string) => (path === '/api/activos/productos' ? { items: [] }
+      : { items: [servicio], suggested: [{ project: 'Pagos', cluster: null, namespace: null, resources: 4 }] }));
     api.post.mockResolvedValue({ ...servicio, slug: 'pagos' });
     const onServicio = vi.fn();
     const { user } = renderWithApp(pagina(undefined, onServicio));
@@ -39,5 +40,21 @@ describe('Activos → Servicios', () => {
     expect(await screen.findByText('Escribe el runbook y agrega su URL.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'https://github.com/x/tienda' })).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+  });
+
+  it('por producto: lo registrado y los microservicios descubiertos, que se registran con su producto y su equipo', async () => {
+    api.get.mockImplementation(async (path: string) => (path === '/api/activos/productos' ? { items: [{
+      name: 'pos', score: 50, owners: ['equipo-pagos', 'equipo-caja'],
+      services: [{ slug: 'tienda', name: 'Tienda', owner: 'ana@x', score: 50, resources_total: 1 }],
+      discovered: [{ name: 'caja', owner: 'equipo-caja', resources: 3, namespaces: ['aks-prod/pos'] }],
+    }] } : { items: [servicio], suggested: [] }));
+    api.post.mockResolvedValue({ ...servicio, slug: 'caja' });
+    const { user } = renderWithApp(pagina(), { role: 'operador' });
+    const tabla = await screen.findByRole('table', { name: 'Servicios de pos' });
+    expect(tabla).toHaveTextContent('equipo-caja · descubierto en aks-prod/pos');
+    expect(screen.getByText('Equipos: equipo-pagos, equipo-caja · madurez 50 %')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Registrar caja' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(api.post).toHaveBeenCalledWith('/api/activos/servicios', expect.objectContaining({ name: 'caja', product: 'pos', owner: 'equipo-caja' }));
   });
 });

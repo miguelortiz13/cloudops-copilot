@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { findingEvents, managedFindings } from '../../test/fixtures';
+import { findingEvents, managedFindings, servirHallazgos } from '../../test/fixtures';
 import { renderWithApp } from '../../test/render';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -14,21 +14,25 @@ function gestionar(nombre: string) {
 
 describe('Gestión de hallazgos', () => {
   beforeEach(() => {
-    api.get.mockImplementation(async (path: string) => (path === '/api/findings' ? managedFindings() : findingEvents));
+    // El servidor filtra y pagina (plan 15, A2): el falso hace lo mismo que el API.
+    api.get.mockImplementation(async (path: string) => (path.startsWith('/api/findings?') ? servirHallazgos(path) : findingEvents));
     api.post.mockReset();
   });
 
   it('muestra los activos por defecto y filtra por estado', async () => {
     const { user } = renderWithApp(<ManagementView />);
     expect(await screen.findByText('Puerto de administración abierto a internet')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/findings?estado=activos&pagina=1&por_pagina=50');
     expect(screen.getAllByRole('row')).toHaveLength(3);
     await user.click(screen.getByRole('radio', { name: 'Aceptados (1)' }));
-    expect(screen.getByText('hasta el 31 de dic de 2026', { normalizer: (s) => s.replace(/\s+/g, ' ') })).toBeInTheDocument();
+    expect(await screen.findByText('hasta el 31 de dic de 2026', { normalizer: (s) => s.replace(/\s+/g, ' ') })).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/findings?estado=aceptado&pagina=1&por_pagina=50');
   });
 
   it('respeta el filtro del panel por cuenta', async () => {
-    renderWithApp(<ManagementView />, { state: { accountScope: ['aws:account/1'], inScope: (u) => u === 'aws:account/1' } });
+    renderWithApp(<ManagementView />, { state: { accountScope: ['aws:account/1'], accountKey: 'aws:account/1', inScope: (u) => u === 'aws:account/1' } });
     expect(await screen.findByRole('radio', { name: /Activos \(0\)/ })).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith(`/api/findings?estado=activos&pagina=1&por_pagina=50&accounts=${encodeURIComponent('aws:account/1')}`);
     expect(screen.queryByText('Puerto de administración abierto a internet')).not.toBeInTheDocument();
   });
 
@@ -69,7 +73,7 @@ describe('Gestión de hallazgos', () => {
     const { user } = renderWithApp(<ManagementView />, { role: 'administrador' });
     await screen.findByText('kv-pagos-prod', { exact: false });
     await user.click(screen.getByRole('radio', { name: 'Resueltos (1)' }));
-    await user.click(screen.getByRole('button', { name: 'Ver' }));
+    await user.click(await screen.findByRole('button', { name: 'Ver' }));
     const panel = screen.getByRole('dialog');
     expect(within(panel).getByText(/Se resolvió solo/)).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /Asumir|Aceptar|Reabrir/ })).not.toBeInTheDocument();

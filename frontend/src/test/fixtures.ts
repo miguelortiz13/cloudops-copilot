@@ -463,7 +463,6 @@ export function inventoryReport(): InventoryReport {
       { uid: `azure:sub/${SUB_PROD}`, provider: 'azure', name: 'Producción (demo)', native_id: SUB_PROD, resources: 21, cost_30d: 71.4, currency: 'USD', open_findings: 2, by_type: [{ key: 'compute.app', count: 5 }, { key: 'storage.account', count: 4 }] },
       { uid: `azure:sub/${SUB_LAB}`, provider: 'azure', name: 'Laboratorio (demo)', native_id: SUB_LAB, resources: 27, cost_30d: null, currency: null, open_findings: 0, by_type: [{ key: 'storage.account', count: 5 }] },
     ],
-    resources: [],
   };
 }
 
@@ -588,3 +587,45 @@ export const incidentStats = {
   configured: true, days: 30, total: 2, open: 1, diagnosed: 2, marked: 1, correct: 1, accuracy: 1, target: 0.9,
   noise: 0, median_minutes_to_resolve: 21,
 };
+
+/** Lo que hace el API con `/api/findings` (plan 15, A2): filtra por cuentas y estado, cuenta por estado y pagina. */
+export function servirHallazgos(path: string, base: ManagedFindings = managedFindings()): ManagedFindings {
+  const p = new URL(path, 'http://api').searchParams;
+  const cuentas = p.get('accounts')?.split(',') ?? [];
+  const todos = base.items.filter((f) => !cuentas.length || cuentas.includes(f.account_uid));
+  const by_status: ManagedFindings['by_status'] = {};
+  for (const f of todos) by_status[f.status] = (by_status[f.status] ?? 0) + 1;
+  const estados: Record<string, string[]> = { activos: ['abierto', 'asumido'], aceptado: ['aceptado'], resuelto: ['resuelto'] };
+  const estado = p.get('estado') ?? 'todos';
+  const elegidos = estado === 'todos' ? todos : todos.filter((f) => estados[estado].includes(f.status));
+  const pagina = Number(p.get('pagina') ?? 1);
+  const por = Number(p.get('por_pagina') ?? 100);
+  const limite = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+  return {
+    ...base, items: elegidos.slice((pagina - 1) * por, pagina * por), total: elegidos.length, by_status, page: pagina, per_page: por,
+    expiring_soon: todos.filter((f) => f.status === 'aceptado' && f.accepted_until && f.accepted_until.slice(0, 10) <= limite).length,
+  };
+}
+
+/** Lo que hace el API con `/api/compliance/assets` (plan 15, A2): cuentas, filtro, búsqueda, cifras del alcance y página. */
+export function servirActivos(path: string, base: ClassifiedAssets = classifiedAssets()): ClassifiedAssets {
+  const p = new URL(path, 'http://api').searchParams;
+  const cuentas = p.get('accounts')?.split(',') ?? [];
+  const alcance = base.items.filter((a) => !cuentas.length || cuentas.includes(a.account_uid));
+  const filtro = p.get('filtro') ?? 'todos';
+  const q = (p.get('q') ?? '').toLowerCase();
+  const elegidos = alcance.filter((a) =>
+    (filtro === 'todos' || (filtro === 'riesgo' ? a.risk_required : filtro === 'sin_custodio' ? !a.custodian : a.classification === filtro))
+    && (!q || [a.name, a.type, a.group, a.custodian, a.account].some((v) => v?.toLowerCase().includes(q))));
+  const pagina = Number(p.get('pagina') ?? 1);
+  const por = Number(p.get('por_pagina') ?? 50);
+  const clasificados = alcance.filter((a) => a.classification);
+  const by_class: ClassifiedAssets['stats']['by_class'] = {};
+  for (const a of clasificados) by_class[a.classification!] = (by_class[a.classification!] ?? 0) + 1;
+  const stats = cuentas.length ? {
+    total: alcance.length, classified: clasificados.length, by_class, risk_required: alcance.filter((a) => a.risk_required).length,
+    manual: alcance.filter((a) => a.method === 'manual').length, without_custodian: alcance.filter((a) => !a.custodian).length,
+    average_score: clasificados.length ? clasificados.reduce((t, a) => t + (a.score ?? 0), 0) / clasificados.length : 0,
+  } : base.stats;
+  return { ...base, items: elegidos.slice((pagina - 1) * por, pagina * por), total: elegidos.length, stats, page: pagina, per_page: por };
+}
