@@ -29,8 +29,6 @@ CARPETA = "infra/terraform"
 # Las que pone el módulo `naming` en todo lo que crea.
 TAGS = {"project", "environment", "owner", "repository", "costcenter", "managedby"}
 MAX_EN_CURSO = 3
-# shortcut: precio de lista aproximado de blob Hot LRS; consultar la API de precios si se suman SKUs.
-USD_POR_GB = 0.02
 TAMANOS_GB = (1, 10, 50, 100)
 MAX_USD = 5.0
 
@@ -51,7 +49,46 @@ CAMINOS: Dict[str, Dict[str, str]] = {
 REGION = {"eastus": "eus", "eastus2": "eus2", "centralus": "cus", "southcentralus": "scus", "northcentralus": "ncus", "westus": "wus",
           "westus2": "wus2", "westus3": "wus3", "canadacentral": "cac", "brazilsouth": "brs", "mexicocentral": "mxc",
           "westeurope": "weu", "northeurope": "neu"}
-COSTO_FIJO = {"base-de-datos": 0.0, "secretos": 0.05, "servicio": 0.0}
+# Niveles (asistente de solicitudes): lo que cada módulo v0.4.0 permite configurar, con su costo de tabla fija (USD/mes,
+# precios de lista aproximados). `args`: valores HCL que se agregan a la llamada al módulo.
+# shortcut: tabla fija en el código; pasarla a Plataforma → Ajustes si plataforma necesita cambiar precios o niveles.
+NIVELES: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "base-de-datos": {
+        "S": {"label": "S · Gratis", "usd": 0.0, "puntos": ["1 vCore", "32 GB (oferta gratuita)", "Se pausa al agotar el cupo del mes"],
+              "args": [("max_vcores", "1"), ("free_limit_exhaustion_behavior", '"AutoPause"')]},
+        "M": {"label": "M · Siempre disponible", "usd": 20.0, "puntos": ["Hasta 2 vCores", "32 GB", "Al agotar el cupo sigue y cobra el exceso"],
+              "args": [("max_vcores", "2"), ("free_limit_exhaustion_behavior", '"BillOverUsage"')]},
+        "L": {"label": "L · Carga alta", "usd": 80.0, "puntos": ["Hasta 4 vCores", "32 GB", "Al agotar el cupo sigue y cobra el exceso"],
+              "args": [("max_vcores", "4"), ("free_limit_exhaustion_behavior", '"BillOverUsage"')]},
+    },
+    "almacenamiento": {
+        "S": {"label": "S · Local", "usd_gb": 0.02, "puntos": ["Tres copias en un datacenter (LRS)", "Papelera de 7 días", "Sin versionado"],
+              "args": [("replication_type", '"LRS"'), ("blob_soft_delete_days", "7")]},
+        "M": {"label": "M · Zonas", "usd_gb": 0.025, "puntos": ["Copias en tres zonas (ZRS)", "Papelera de 14 días", "Versionado de archivos"],
+              "args": [("replication_type", '"ZRS"'), ("blob_soft_delete_days", "14"), ("versioning_enabled", "true")]},
+        "L": {"label": "L · Otra región", "usd_gb": 0.045, "puntos": ["Zonas y copia en otra región (GZRS)", "Papelera de 30 días", "Versionado de archivos"],
+              "args": [("replication_type", '"GZRS"'), ("blob_soft_delete_days", "30"), ("versioning_enabled", "true")]},
+    },
+    "secretos": {
+        "S": {"label": "Estándar", "usd": 0.05, "puntos": ["RBAC, sin claves", "Protección de purga", "Cobra por operación: centavos"], "args": []},
+    },
+    "servicio": {
+        "S": {"label": "S · Escala a cero", "usd": 0.0, "puntos": ["0,25 vCPU · 0,5 GiB", "0 a 1 réplica (arranque en frío)", "Sin uso no cobra"],
+              "args": [("cpu", "0.25"), ("memory", '"0.5Gi"'), ("min_replicas", "0"), ("max_replicas", "1")]},
+        "M": {"label": "M · Siempre encendido", "usd": 40.0, "puntos": ["0,5 vCPU · 1 GiB", "1 a 3 réplicas", "Sin arranque en frío"],
+              "args": [("cpu", "0.5"), ("memory", '"1Gi"'), ("min_replicas", "1"), ("max_replicas", "3")]},
+        "L": {"label": "L · Alta disponibilidad", "usd": 155.0, "puntos": ["1 vCPU · 2 GiB", "2 a 5 réplicas", "Siempre dos réplicas vivas"],
+              "args": [("cpu", "1"), ("memory", '"2Gi"'), ("min_replicas", "2"), ("max_replicas", "5")]},
+    },
+}
+# Qué niveles admite cada entorno y desde cuándo hay que justificarlo.
+NIVELES_POR_ENTORNO = {"dev": ("S", "M"), "lab": ("S", "M"), "qa": ("S", "M", "L"), "prod": ("S", "M", "L")}
+MOTIVO_MINIMO_L = 40  # caracteres: un nivel L se justifica
+MAX_USD_SOLICITUD = 200.0
+# Conectar un recurso a un servicio: el rol que recibe su identidad (solo estos se aceptan en el PR, ver revisar_codigo).
+ROL_DE_CONEXION = {"almacenamiento": "Storage Blob Data Contributor", "secretos": "Key Vault Secrets User"}
+ROLES_PERMITIDOS = {"Storage Blob Data Contributor", "Storage Blob Data Reader", "Key Vault Secrets User"}
+REFERENCIA = re.compile(r"module\.[a-z0-9_]+\.principal_id")
 
 
 class PedidoInvalido(ValueError):
@@ -109,6 +146,15 @@ def caminos_de(p: Dict[str, Any]) -> List[str]:
     return [c for c in CAMINOS if c != "servicio" or p.get("container_app_environment")]
 
 
+def niveles_de(p: Dict[str, Any]) -> tuple:
+    return NIVELES_POR_ENTORNO.get(p["environment"], ("S", "M", "L"))
+
+
+def de_solicitud(f) -> Dict[str, Any]:
+    """Lo generado para una solicitud guardada: siempre con su nivel y su conexión."""
+    return generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by, f.tier or "S", f.connection)
+
+
 def puede_pedir(usuario, proyecto: str) -> bool:
     """Quien gestiona activos, o alguien del equipo dueño del proyecto (aunque además tenga un área de solo lectura)."""
     alcance = usuario.acceso.alcance
@@ -120,9 +166,11 @@ def opciones(usuario) -> Dict[str, Any]:
         "configured": any(cliente(p["repo"]).configurado() for p in proyectos().values()),
         "paths": [{"id": k, "label": c["label"], "description": c["description"]} for k, c in CAMINOS.items()],
         "projects": [{"id": n, "repo": p["repo"], "base": p["base"], "environment": p["environment"], "private": p["private"],
-                      "paths": caminos_de(p)}
+                      "paths": caminos_de(p), "tiers": list(niveles_de(p)), "services": conectables(n)}
                      for n, p in sorted(proyectos().items()) if puede_pedir(usuario, n)],
         "sizes_gb": list(TAMANOS_GB),
+        "tiers": {c: {k: {x: v[x] for x in ("label", "usd", "usd_gb", "puntos") if x in v} for k, v in n.items()} for c, n in NIVELES.items()},
+        "policy": {"auto_max_usd": MAX_USD, "max_usd": MAX_USD_SOLICITUD, "l_reason_min": MOTIVO_MINIMO_L, "max_open": MAX_EN_CURSO},
     }
 
 
@@ -135,8 +183,54 @@ def _modulo(nombre: str, fuente: str, grupos: List[List[tuple]]) -> str:
     return "\n".join(lineas + ["}", ""])
 
 
-def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: Optional[int], solicitante: str) -> Dict[str, Any]:
-    """El archivo, su código, los guardrails y el costo estimado. No escribe en ningún lado."""
+def conectables(proyecto: str) -> List[str]:
+    """Servicios del proyecto creados por este camino (PR abierto o fusionado): su identidad es module.ca_<nombre>_identity."""
+    if not db.is_configured():
+        return []
+    with db.session_scope() as s:
+        return sorted({f.name for f in s.scalars(select(Solicitud).where(
+            Solicitud.project == proyecto, Solicitud.path == "servicio", Solicitud.status.in_(("abierto", "fusionado"))))})
+
+
+def _principal(conexion: Optional[str]) -> Optional[str]:
+    """La identidad que recibe el acceso: un servicio de este camino o una referencia ya en el repo (module.x.principal_id)."""
+    if not conexion:
+        return None
+    return conexion if REFERENCIA.fullmatch(conexion) else f"module.ca_{conexion}_identity.principal_id"
+
+
+def _codigo_de_uso(camino: str, mod: str, nombre: str) -> Dict[str, Any]:
+    """Cómo usar lo creado desde el código, siempre con la identidad (sin claves): salidas de Terraform y ejemplos."""
+    if camino == "base-de-datos":
+        return {"salidas": [f"{mod}_server"], "variables": {"DB_SERVER": f"output {mod}_server", "DB_NAME": f"sqldb-…-{nombre}"},
+                "ejemplos": {
+                    "Python": 'import pyodbc\ncn = pyodbc.connect("Driver={ODBC Driver 18 for SQL Server};"\n    f"Server={DB_SERVER};Database={DB_NAME};Authentication=ActiveDirectoryMsi;Encrypt=yes")',
+                    "Node": "import sql from 'mssql';\nawait sql.connect({ server: process.env.DB_SERVER, database: process.env.DB_NAME,\n  authentication: { type: 'azure-active-directory-msi-app-service' }, options: { encrypt: true } });",
+                    ".NET": 'var cn = new SqlConnection($"Server={dbServer};Database={dbName};Authentication=Active Directory Managed Identity;Encrypt=True");'}}
+    if camino == "almacenamiento":
+        return {"salidas": [f"{mod}_blob_endpoint"], "variables": {"BLOB_ENDPOINT": f"output {mod}_blob_endpoint", "CONTENEDOR": nombre},
+                "ejemplos": {
+                    "Python": "from azure.identity import DefaultAzureCredential\nfrom azure.storage.blob import BlobServiceClient\n"
+                              "blobs = BlobServiceClient(BLOB_ENDPOINT, DefaultAzureCredential()).get_container_client(CONTENEDOR)",
+                    "Node": "import { DefaultAzureCredential } from '@azure/identity';\nimport { BlobServiceClient } from '@azure/storage-blob';\n"
+                            "const blobs = new BlobServiceClient(process.env.BLOB_ENDPOINT, new DefaultAzureCredential()).getContainerClient(process.env.CONTENEDOR);",
+                    ".NET": "var blobs = new BlobServiceClient(new Uri(blobEndpoint), new DefaultAzureCredential()).GetBlobContainerClient(contenedor);"}}
+    if camino == "secretos":
+        return {"salidas": [f"{mod}_uri"], "variables": {"KEY_VAULT_URI": f"output {mod}_uri"},
+                "ejemplos": {
+                    "Python": "from azure.identity import DefaultAzureCredential\nfrom azure.keyvault.secrets import SecretClient\n"
+                              'clave = SecretClient(KEY_VAULT_URI, DefaultAzureCredential()).get_secret("mi-secreto").value',
+                    "Node": "import { SecretClient } from '@azure/keyvault-secrets';\n"
+                            "const clave = (await new SecretClient(process.env.KEY_VAULT_URI, new DefaultAzureCredential()).getSecret('mi-secreto')).value;",
+                    ".NET": 'var clave = new SecretClient(new Uri(keyVaultUri), new DefaultAzureCredential()).GetSecret("mi-secreto").Value.Value;'}}
+    return {"salidas": [f"{mod}_url"], "variables": {"URL": f"output {mod}_url"},
+            "ejemplos": {"CLI": f"az containerapp update --name <nombre de la app> --resource-group <grupo> --image <registro>/{nombre}:<versión>",
+                         "Pipeline": "Publica la imagen en el registro del proyecto y actualiza la Container App con ella: la imagen de ejemplo es solo para crearla."}}
+
+
+def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: Optional[int], solicitante: str,
+            nivel: str = "S", conexion: Optional[str] = None) -> Dict[str, Any]:
+    """El archivo, su código, lo que se crea, los guardrails, el costo y cómo usarlo. No escribe en ningún lado."""
     if camino not in CAMINOS:
         raise PedidoInvalido("Ese tipo de infraestructura no existe.")
     p = proyectos().get(proyecto)
@@ -148,12 +242,19 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         raise PedidoInvalido("Elige uno de los tamaños de la lista.")
     if camino not in caminos_de(p):
         raise PedidoInvalido("Ese proyecto no tiene un entorno de Container Apps configurado.")
+    if nivel not in NIVELES[camino]:
+        raise PedidoInvalido(f"Ese nivel no existe para {CAMINOS[camino]['label']}: {', '.join(NIVELES[camino])}.")
+    if conexion and (camino == "servicio" or not (REFERENCIA.fullmatch(conexion) or re.fullmatch(r"[a-z][a-z0-9]{2,9}", conexion))):
+        raise PedidoInvalido("La conexión es el nombre de un servicio del proyecto o una referencia module.<identidad>.principal_id.")
+    niv = NIVELES[camino][nivel]
     prefijo = CAMINOS[camino]["prefix"]
     mod = f"{prefijo}_{nombre}"
     region = p["sql_location"] if camino == "base-de-datos" else p["location"]
     correo = solicitante if p["private"] and re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", solicitante) else None
+    principal = _principal(conexion)
+    quien = f"el servicio {conexion}" if conexion and not REFERENCIA.fullmatch(conexion) else "la identidad indicada"
     partes = [
-        f"# Solicitud {numero or '(sin número)'} de CloudOps Copilot: {CAMINOS[camino]['label']}. Desde aquí es código del proyecto.\n",
+        f"# Solicitud {numero or '(sin número)'} de CloudOps Copilot: {CAMINOS[camino]['label']}, nivel {nivel}. Desde aquí es código del proyecto.\n",
         _modulo(f"{mod}_naming", "naming", [[
             ("project", f'"{proyecto}"'), ("environment", f'"{p["environment"]}"'), ("location", f'"{region}"'),
             ("instance", f'"{nombre}"'),
@@ -161,30 +262,41 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
             ("unique_seed", f'"${{data.azurerm_client_config.current.subscription_id}}-{nombre}"'),
             ("owner", f'"{correo}"' if correo else "var.owner"), ("repository", f'"{p["repo"]}"')]]),
     ]
+    recursos = []
     comun = [("resource_group_name", "module.rg.name"), ("location", f'"{region}"'), ("tags", f"module.{mod}_naming.tags")]
     if camino == "base-de-datos":
+        if principal is None:
+            partes.append("# Entra a la base sin contraseña: asígnala a la app que la use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
+                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-db"'), *comun]]))
+            recursos.append({"tipo": "Identidad administrada", "detalle": "Entra a la base sin contraseña; asígnala a la app que la use"})
         partes += [
-            "# Entra a la base sin contraseña: asígnala a la app que la use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
-                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-db"'), *comun]]),
             _modulo(mod, "mssql-serverless-free", [[
                 ("server_name", f"module.{mod}_naming.names.mssql_server"),
-                ("database_name", f"module.{mod}_naming.names.mssql_database"), *comun]]).removesuffix("}\n")
+                ("database_name", f"module.{mod}_naming.names.mssql_database"), *comun], niv["args"]]).removesuffix("}\n")
             + "\n  entra_admin = {\n"
             + f'    login_username = "${{module.{mod}_naming.names.user_assigned_identity}}-db"\n'
-            + f"    object_id      = module.{mod}_identity.principal_id\n  }}\n}}\n",
+            + f"    object_id      = {principal or f'module.{mod}_identity.principal_id'}\n  }}\n}}\n",
             f'output "{mod}_server" {{\n  description = "Servidor de la base {nombre}."\n  value       = module.{mod}.server_fqdn\n}}\n',
         ]
+        recursos += [{"tipo": "Servidor Azure SQL", "detalle": f"En {region}, solo Entra ID"},
+                     {"tipo": "Base de datos serverless", "detalle": f"Nivel {niv['label']}: {', '.join(niv['puntos'])}"}]
+        if principal:
+            recursos.append({"tipo": "Acceso", "detalle": f"{quien} entra como administrador de Entra de la base"})
     elif camino == "secretos":
+        if principal is None:
+            partes.append("# Lee los secretos: asígnala a la app que los use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
+                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-kv"'), *comun]]))
+            recursos.append({"tipo": "Identidad administrada", "detalle": "Lee los secretos; asígnala a la app que los use"})
         partes += [
-            "# Lee los secretos: asígnala a la app que los use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
-                ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-kv"'), *comun]]),
             _modulo(mod, "key-vault", [[("name", f"module.{mod}_naming.names.key_vault"), *comun,
                                         ("tenant_id", "data.azurerm_client_config.current.tenant_id")]]).removesuffix("}\n")
             + "\n  role_assignments = {\n    lector = {\n"
-            + f"      principal_id         = module.{mod}_identity.principal_id\n"
+            + f"      principal_id         = {principal or f'module.{mod}_identity.principal_id'}\n"
             + '      role_definition_name = "Key Vault Secrets User"\n    }\n  }\n}\n',
             f'output "{mod}_uri" {{\n  description = "URI de la bóveda {nombre}."\n  value       = module.{mod}.vault_uri\n}}\n',
         ]
+        recursos.append({"tipo": "Key Vault", "detalle": "RBAC, borrado suave y protección de purga"})
+        recursos.append({"tipo": "Acceso", "detalle": f"{quien if principal else 'La identidad nueva'} lee los secretos (Key Vault Secrets User)"})
     elif camino == "servicio":
         partes += [
             "# La identidad del servicio: dale acceso a lo que use (base, bóveda).\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
@@ -193,18 +305,25 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
             + _modulo(mod, "container-app", [[
                 ("name", f"module.{mod}_naming.names.container_app"), ("resource_group_name", "module.rg.name"),
                 ("container_app_environment_id", p["container_app_environment"]),
-                ("identity_ids", f"[module.{mod}_identity.id]"), ("tags", f"module.{mod}_naming.tags")]]).removesuffix("}\n")
+                ("identity_ids", f"[module.{mod}_identity.id]"), ("tags", f"module.{mod}_naming.tags")], niv["args"]]).removesuffix("}\n")
             + "\n  ingress = {\n    target_port = 80\n  }\n}\n",
             f'output "{mod}_url" {{\n  description = "URL del servicio {nombre}."\n  value       = module.{mod}.url\n}}\n',
         ]
+        recursos += [{"tipo": "Identidad administrada", "detalle": "La del servicio: otros pedidos del proyecto se le conectan"},
+                     {"tipo": "Container App", "detalle": f"Nivel {niv['label']}: {', '.join(niv['puntos'])}; HTTPS en el puerto 80"}]
     else:
-        partes += [
-            _modulo(mod, "storage-account", [[("name", f"module.{mod}_naming.names.storage_account"), *comun,
-                                              ("containers", f'["{nombre}"]')]]),
-            f'output "{mod}_blob_endpoint" {{\n  description = "Extremo de blobs de {nombre}."\n'
-            f"  value       = module.{mod}.primary_blob_endpoint\n}}\n",
-        ]
-    costo = round(gb * USD_POR_GB, 2) if camino == "almacenamiento" else COSTO_FIJO[camino]
+        partes.append(_modulo(mod, "storage-account", [[("name", f"module.{mod}_naming.names.storage_account"), *comun,
+                                                         ("containers", f'["{nombre}"]')], niv["args"]]))
+        if principal:
+            partes.append(f'resource "azurerm_role_assignment" "{mod}_datos" {{\n  scope                = module.{mod}.id\n'
+                          f'  role_definition_name = "{ROL_DE_CONEXION[camino]}"\n  principal_id         = {principal}\n}}\n')
+        partes.append(f'output "{mod}_blob_endpoint" {{\n  description = "Extremo de blobs de {nombre}."\n'
+                      f"  value       = module.{mod}.primary_blob_endpoint\n}}\n")
+        recursos += [{"tipo": "Cuenta de storage", "detalle": f"Nivel {niv['label']}: {', '.join(niv['puntos'])}; solo Entra ID, TLS 1.2"},
+                     {"tipo": "Contenedor privado", "detalle": nombre}]
+        if principal:
+            recursos.append({"tipo": "Acceso", "detalle": f"{quien} lee y escribe blobs ({ROL_DE_CONEXION[camino]})"})
+    costo = round(gb * niv["usd_gb"], 2) if camino == "almacenamiento" else niv["usd"]
     faltan = [t for t in ajustes.seccion("gobierno")["tags_obligatorias"] if t.lower() not in TAGS]
     guardrails = [
         {"label": "Tags obligatorias", "ok": not faltan,
@@ -212,14 +331,23 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         {"label": "Región y entorno del proyecto", "ok": True, "detail": f"{region}, {p['environment']}"},
         {"label": "Módulos en versión fija", "ok": True, "detail": f"terraform-modules-iac {VERSION}"},
         {"label": "Sin claves ni acceso anónimo", "ok": True, "detail": "Solo Entra ID y TLS 1.2"},
-        {"label": "Costo", "ok": costo <= MAX_USD, "detail": f"≈ {costo:.2f} USD al mes (tope {MAX_USD:.0f})"},
+        {"label": "Costo", "ok": costo <= MAX_USD_SOLICITUD, "detail": f"≈ {costo:.2f} USD al mes (tope por solicitud {MAX_USD_SOLICITUD:.0f})"},
     ]
+    permitidos = niveles_de(p) if camino != "secretos" else ("S",)
+    guardrails.append({"label": f"Nivel permitido en {p['environment']}", "ok": nivel in permitidos,
+                       "detail": f"{nivel}: {niv['label']}" if nivel in permitidos else f"En {p['environment']} se piden {', '.join(permitidos)}"})
+    if conexion and not REFERENCIA.fullmatch(conexion):
+        existe = conexion in conectables(proyecto)
+        guardrails.append({"label": "Conexión", "ok": existe,
+                           "detail": f"El servicio {conexion} existe en {proyecto}" if existe
+                           else f"No hay un servicio {conexion} pedido en {proyecto} (PR abierto o fusionado)"})
     if camino == "servicio":
         largo = len(f"ca-{proyecto}-{p['environment']}-{REGION.get(region, region)}-{nombre}")
         guardrails.append({"label": "Nombre de la Container App", "ok": largo <= 32, "detail": f"{largo} de 32 caracteres"})
     return {"file": f"{CARPETA}/gp_{mod}.tf", "code": "\n".join(partes), "guardrails": guardrails,
             "ok": all(g["ok"] for g in guardrails), "cost_usd": costo, "repo": p["repo"], "base": p["base"],
-            "owner": correo or "el responsable del proyecto"}
+            "owner": correo or "el responsable del proyecto", "tier": nivel, "resources": recursos,
+            "usage": _codigo_de_uso(camino, mod, nombre)}
 
 
 def _publica(f: Solicitud) -> Dict[str, Any]:
@@ -227,16 +355,18 @@ def _publica(f: Solicitud) -> Dict[str, Any]:
             "reason": f.reason, "status": f.status, "requested_by": f.requested_by, "created_at": f.created_at.isoformat(),
             "updated_at": f.updated_at.isoformat() if f.updated_at else None, "repo": f.repo, "pr_number": f.pr_number,
             "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error, "check_ok": f.check_ok, "check_detail": f.check_detail,
-            "decided_by": f.decided_by, "auto_approved": bool(f.auto_approved)}
+            "decided_by": f.decided_by, "auto_approved": bool(f.auto_approved),
+            "tier": f.tier or ("S" if f.path in CAMINOS else None), "connection": f.connection}
 
 
 def abrir(id_: int) -> Dict[str, Any]:
     """Abre el PR de una solicitud aprobada (fase 9.1: el flujo lo llama al aprobar). Un fallo de GitHub queda en ella."""
     with db.session_scope() as s:
         fila = s.get(Solicitud, id_)
-        camino, proyecto, nombre, gb, solicitante = fila.path, fila.project, fila.name, fila.size_gb, fila.requested_by
+        camino, proyecto, nombre = fila.path, fila.project, fila.name
+        g = de_solicitud(fila)
         fila.status, fila.error, fila.updated_at = "creando", None, datetime.now(timezone.utc)
-    p, g = proyectos()[proyecto], generar(camino, proyecto, nombre, gb, id_, solicitante)
+    p = proyectos()[proyecto]
     try:
         titulo = f"feat(infra): {CAMINOS[camino]['label']} {nombre}"
         numero, url, sha = cliente(p["repo"]).abrir_pr(
@@ -283,8 +413,11 @@ def _publicar_check(repo: str, sha: str, ok: bool, detalle: str) -> bool:
 def revisar_codigo(codigo: str, p: Dict[str, Any]) -> List[str]:
     """Lo que no cumple en un archivo editado. Vacío = cumple."""
     problemas = []
-    if re.search(r"^\s*(resource|provider|terraform|data)\s", codigo, re.M):
-        problemas.append("solo módulos y salidas: nada de resource, data, provider ni terraform")
+    if re.search(r"^\s*(provider|terraform|data)\s", codigo, re.M) or re.search(r'^\s*resource\s+"(?!azurerm_role_assignment")', codigo, re.M):
+        problemas.append("solo módulos, salidas y asignaciones de rol: nada de otros resource, data, provider ni terraform")
+    for rol in re.findall(r'^\s*role_definition_name\s*=\s*"([^"]*)"', codigo, re.M):
+        if rol not in ROLES_PERMITIDOS:
+            problemas.append(f"rol no permitido: {rol} (solo {', '.join(sorted(ROLES_PERMITIDOS))})")
     fuente = re.escape(MODULOS) + r"/[a-z0-9-]+\?ref=v\d+\.\d+\.\d+"
     if any(not re.fullmatch(fuente, f) for f in re.findall(r'^\s*source\s*=\s*"([^"]*)"', codigo, re.M)):
         problemas.append("módulos solo de terraform-modules-iac y en una versión fija")
@@ -307,7 +440,7 @@ def evaluar(f: Solicitud, codigo: Optional[str]) -> Tuple[bool, str]:
         return False, "El proyecto ya no tiene golden paths"
     if codigo is None:
         return False, "Se borró el archivo del golden path"
-    if codigo == generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by)["code"]:
+    if codigo == de_solicitud(f)["code"]:
         return True, "Código generado por la plataforma: cumple los guardrails"
     problemas = revisar_codigo(codigo, p)
     return (False, "No cumple: " + "; ".join(problemas)) if problemas else (True, "Editado y cumple los guardrails")
@@ -327,7 +460,7 @@ def actualizar(ahora: Optional[datetime] = None) -> None:
         with db.session_scope() as s:
             f = s.get(Solicitud, id_)
             s.expunge(f)
-        archivo = generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by)["file"] if f.project in proyectos() else ""
+        archivo = de_solicitud(f)["file"] if f.project in proyectos() else ""
         if not cliente(f.repo).configurado():
             continue
         try:

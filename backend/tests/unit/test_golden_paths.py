@@ -242,7 +242,7 @@ def test_el_check_del_pr_revisa_el_archivo_cada_vez_que_cambia(cliente):
 
     original = base64.b64decode(cliente.github.cuerpo("PUT", "/contents/")["content"]).decode()
     cliente.github.pr = {"state": "open", "head": {"sha": "c2"}}
-    cliente.github.archivo = original.replace('"eastus2"', '"westeurope"').replace("]\n}", "]\n  shared_access_key_enabled = true\n}", 1)
+    cliente.github.archivo = original.replace('"eastus2"', '"westeurope"').replace("blob_soft_delete_days = 7\n", "blob_soft_delete_days = 7\n  shared_access_key_enabled = true\n", 1)
     golden_paths.actualizar(luego(6))
     sha, estado, detalle = cliente.github.checks()[-1]
     assert (sha, estado) == ("c2", "failure") and "westeurope" in detalle and "claves compartidas" in detalle
@@ -253,7 +253,7 @@ def test_el_check_del_pr_revisa_el_archivo_cada_vez_que_cambia(cliente):
     cliente.github.archivo = original.replace('resource_group_name = module.rg.name', 'resource_group_name = "otro"') + \
         'resource "azurerm_storage_account" "x" {}\n'
     golden_paths.actualizar(luego(9))
-    assert cliente.github.checks()[-1][1:] == ("failure", "No cumple: solo módulos y salidas: nada de resource, data, provider ni terraform")
+    assert cliente.github.checks()[-1][1:] == ("failure", "No cumple: solo módulos, salidas y asignaciones de rol: nada de otros resource, data, provider ni terraform")
 
     cliente.github.pr = {"state": "open", "head": {"sha": "c4"}}
     cliente.github.archivo = original.replace("# Solicitud", "# Revisado. Solicitud")
@@ -366,3 +366,51 @@ def test_un_proyecto_en_azure_devops_recibe_su_pr_alli(cliente, monkeypatch):
     assert r["status"] == "abierto" and r["pr_url"].endswith("/_git/pos-infra/pullrequest/42") and r["check_ok"] is True
     assert cliente.github.llamadas == []  # GitHub no se toca
     assert any(u.endswith("/commits/c1/statuses") for _, u, *_ in ado.llamadas)
+
+
+def test_asistente_niveles_conexion_y_validaciones(cliente, monkeypatch):
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({**PROYECTOS, "nexpos": {**PROYECTOS["nexpos"], "environment": "dev"}}))
+    vista = lambda **k: cliente.get("/api/activos/golden-paths/vista", headers=cliente.como("nexpos"),  # noqa: E731
+                                    params={"path": "almacenamiento", "project": "nexpos", "name": "fotos", "size_gb": 100, **k})
+    # El nivel cambia el módulo y el costo; la vista dice qué se crea, quién aprueba y cómo usarlo.
+    m = vista(tier="M").json()
+    assert 'replication_type      = "ZRS"' in m["code"] and "versioning_enabled    = true" in m["code"] and m["cost_usd"] == 2.5
+    assert m["approval"]["auto"] is False and m["resources"][0]["tipo"] == "Cuenta de storage"
+    assert "DefaultAzureCredential" in m["usage"]["ejemplos"]["Python"]
+    s = vista().json()
+    assert s["ok"] and s["approval"]["auto"] is True and s["cost_usd"] == 2.0
+    # Política por entorno: L no se pide en dev; un nivel inventado es un error.
+    l_dev = vista(tier="L").json()
+    assert not l_dev["ok"] and "En dev se piden S, M" in next(g["detail"] for g in l_dev["guardrails"] if not g["ok"])
+    assert vista(tier="X").status_code == 400
+    # Conexión: solo a un servicio pedido en el proyecto; con él, el PR lleva la asignación del rol de datos.
+    sin = vista(connection="pagos").json()
+    assert not sin["ok"] and "No hay un servicio pagos" in next(g["detail"] for g in sin["guardrails"] if not g["ok"])
+    assert cliente.aprobado(path="servicio", name="pagos").json()["status"] == "abierto"
+    con = vista(connection="pagos").json()
+    assert con["ok"] and "principal_id         = module.ca_pagos_identity.principal_id" in con["code"]
+    assert 'role_definition_name = "Storage Blob Data Contributor"' in con["code"]
+    assert vista(connection="pagos; rm").status_code == 400
+    # El nombre ya en curso se avisa antes de enviar.
+    ocupado = cliente.get("/api/activos/golden-paths/vista", headers=cliente.como("nexpos"),
+                          params={"path": "servicio", "project": "nexpos", "name": "pagos"}).json()
+    assert not ocupado["ok"] and "en curso" in ocupado["guardrails"][-1]["detail"]
+    # Al enviar: M en dev va a revisión, guarda nivel y conexión; su detalle trae la guía de uso.
+    r = cliente.pedir(path="almacenamiento", name="fotos", size_gb=100, tier="M", connection="pagos").json()
+    assert (r["status"], r["tier"], r["connection"]) == ("en_revision", "M", "pagos") and r["usage"]["salidas"] == ["st_fotos_blob_endpoint"]
+    assert cliente.pedir(path="almacenamiento", name="otro", size_gb=10, tier="L").status_code == 400
+    # Un L (en prod) exige justificarlo.
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps(PROYECTOS))
+    corto = cliente.pedir(path="almacenamiento", name="grande", size_gb=100, tier="L", reason="lo necesito")
+    assert corto.status_code == 400 and "nivel L" in corto.json()["detail"]
+    largo = cliente.pedir(path="almacenamiento", name="grande", size_gb=100, tier="L",
+                          reason="Respaldo de facturas con copia en otra región por requisito de auditoría fiscal")
+    assert largo.status_code == 201 and largo.json()["cost_usd"] == 4.5
+
+
+def test_el_check_acepta_solo_asignaciones_de_roles_de_datos():
+    p = {"location": "eastus2", "sql_location": "eastus2"}
+    ok = 'resource "azurerm_role_assignment" "x" {\n  role_definition_name = "Storage Blob Data Reader"\n}\n'
+    assert golden_paths.revisar_codigo(ok, p) == []
+    assert "rol no permitido: Owner" in golden_paths.revisar_codigo(ok.replace("Storage Blob Data Reader", "Owner"), p)[0]
+    assert "nada de otros resource" in golden_paths.revisar_codigo('resource "azurerm_storage_account" "x" {\n}\n', p)[0]

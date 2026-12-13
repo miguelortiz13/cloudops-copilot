@@ -78,12 +78,36 @@ def _etiqueta(f: Solicitud) -> str:
     return f"{gp.CAMINOS[f.path]['label']} {f.name}" if f.path in gp.CAMINOS else f"Especial: {f.name}"
 
 
-def _validar_complemento(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], s, excepto: Optional[int] = None) -> float:
-    previa = gp.generar(camino, proyecto, nombre, gb, None, usuario.actor)
+def _validar_complemento(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], s, excepto: Optional[int] = None,
+                         nivel: str = "S", conexion: Optional[str] = None, motivo: str = "") -> float:
+    previa = gp.generar(camino, proyecto, nombre, gb, None, usuario.actor, nivel, conexion)
     if not previa["ok"]:
         raise gp.PedidoInvalido("No cumple: " + "; ".join(f"{x['label']} ({x['detail']})" for x in previa["guardrails"] if not x["ok"]))
+    if nivel == "L" and len(motivo.strip()) < gp.MOTIVO_MINIMO_L:
+        raise gp.PedidoInvalido(f"El nivel L se justifica: explica en al menos {gp.MOTIVO_MINIMO_L} caracteres por qué no alcanza el M.")
     _validar_cupo(s, proyecto, nombre, excepto, camino)
     return previa["cost_usd"]
+
+
+def auto_aprobable(usuario, entorno: str, nivel: str, costo: float) -> bool:
+    """Política: lo pide un administrador, o es dev en nivel S dentro del tope de costo."""
+    return es_admin(usuario) or (entorno == "dev" and nivel == "S" and costo <= gp.MAX_USD)
+
+
+def previsualizar(usuario, camino: str, proyecto: str, nombre: str, gb: Optional[int], nivel: str, conexion: Optional[str]) -> Dict[str, Any]:
+    """La vista del asistente: lo generado más el cupo del proyecto y quién lo aprobaría, para validar antes de enviar."""
+    g = gp.generar(camino, proyecto, nombre, gb, None, usuario.actor, nivel, conexion)
+    try:
+        with db.session_scope() as s:
+            _validar_cupo(s, proyecto, nombre, None, camino)
+        g["guardrails"].append({"label": "Nombre y cupo del proyecto", "ok": True, "detail": f"Libre; hasta {gp.MAX_EN_CURSO} solicitudes en curso"})
+    except gp.PedidoInvalido as exc:
+        g["guardrails"].append({"label": "Nombre y cupo del proyecto", "ok": False, "detail": str(exc)})
+    g["ok"] = all(x["ok"] for x in g["guardrails"])
+    auto = auto_aprobable(usuario, gp.proyectos()[proyecto]["environment"], nivel, g["cost_usd"])
+    g["approval"] = {"auto": auto, "detail": "Se aprueba sola y el PR se abre al enviar" if auto
+                     else "La revisa plataforma; te avisamos al decidir" + (" (nivel L: justifícalo en el motivo)" if nivel == "L" else "")}
+    return g
 
 
 def _validar_cupo(s, proyecto: str, nombre: str, excepto: Optional[int], camino: Optional[str] = None) -> None:
@@ -97,14 +121,14 @@ def _validar_cupo(s, proyecto: str, nombre: str, excepto: Optional[int], camino:
 
 
 def crear(usuario, tipo: str, proyecto: str, nombre: str, motivo: str, camino: Optional[str] = None, gb: Optional[int] = None,
-          costo: Optional[float] = None) -> Dict[str, Any]:
+          costo: Optional[float] = None, nivel: str = "S", conexion: Optional[str] = None) -> Dict[str, Any]:
     """Registra la solicitud en revisión, o la aprueba por política y abre el PR."""
     p, ahora = gp.proyectos().get(proyecto), datetime.now(timezone.utc)
     if p is None:
         raise gp.PedidoInvalido("Ese proyecto no tiene golden paths.")
     with db.session_scope() as s:
         if tipo == "complemento":
-            costo = _validar_complemento(usuario, camino or "", proyecto, nombre, gb, s)
+            costo = _validar_complemento(usuario, camino or "", proyecto, nombre, gb, s, nivel=nivel, conexion=conexion, motivo=motivo)
         elif tipo == "especial":
             import re
 
@@ -113,22 +137,23 @@ def crear(usuario, tipo: str, proyecto: str, nombre: str, motivo: str, camino: O
             if costo is None or not 0 <= costo <= MAX_USD_ESPECIAL:
                 raise gp.PedidoInvalido(f"Indica el costo mensual estimado (0 a {MAX_USD_ESPECIAL:.0f} USD).")
             _validar_cupo(s, proyecto, nombre, None)
-            camino, gb = "especial", None
+            camino, gb, nivel, conexion = "especial", None, None, None
         else:
             raise gp.PedidoInvalido("Ese tipo de solicitud no existe.")
         f = Solicitud(kind=tipo, path=camino, project=proyecto, name=nombre, size_gb=gb if camino == "almacenamiento" else None,
-                      reason=motivo, status=EN_REVISION, requested_by=usuario.actor, requested_oid=usuario.oid or None, repo=p["repo"],
+                      tier=nivel, connection=conexion or None, reason=motivo, status=EN_REVISION, requested_by=usuario.actor, requested_oid=usuario.oid or None, repo=p["repo"],
                       created_at=ahora, updated_at=ahora, cost_usd=round(float(costo), 2))
         s.add(f)
         s.flush()
         _evento(s, f, usuario.actor, "creada", None, EN_REVISION, motivo, ahora)
         id_ = f.id
-    auditar(usuario, "solicitud.crear", str(id_), {"tipo": tipo, "proyecto": proyecto, "nombre": nombre, "camino": camino, "motivo": motivo})
+    auditar(usuario, "solicitud.crear", str(id_), {"tipo": tipo, "proyecto": proyecto, "nombre": nombre, "camino": camino, "nivel": nivel,
+                                                       "conexion": conexion, "motivo": motivo})
     # Política: lo que pide un administrador (nadie más aprueba) y los complementos de dev dentro del tope de costo.
     if es_admin(usuario):
         return _aprobar(id_, POLITICA, "Lo pidió un administrador.", auto=True)
-    if tipo == "complemento" and p["environment"] == "dev" and costo <= gp.MAX_USD:
-        return _aprobar(id_, POLITICA, "Entorno dev en tier S dentro del tope de costo.", auto=True)
+    if tipo == "complemento" and auto_aprobable(usuario, p["environment"], nivel, costo):
+        return _aprobar(id_, POLITICA, "Entorno dev en nivel S dentro del tope de costo.", auto=True)
     r = detalle(id_)
     _avisar(r, f"Solicitud #{id_} espera tu revisión", f"{usuario.actor} pide {r['label']} en {proyecto} (≈ {r['cost_usd']:.2f} USD/mes).")
     return r
@@ -225,7 +250,8 @@ def reenviar(id_: int, usuario, comentario: Optional[str], nombre: Optional[str]
     nombre, motivo = nombre or f.name, (motivo or f.reason).strip()
     with db.session_scope() as s:
         if f.kind == "complemento":
-            costo = _validar_complemento(usuario, f.path, f.project, nombre, gb if gb is not None else f.size_gb, s, excepto=id_)
+            costo = _validar_complemento(usuario, f.path, f.project, nombre, gb if gb is not None else f.size_gb, s, excepto=id_,
+                                         nivel=f.tier or "S", conexion=f.connection, motivo=motivo)
         else:
             costo = f.cost_usd if costo is None else costo
             if not 0 <= costo <= MAX_USD_ESPECIAL:
@@ -269,6 +295,12 @@ def detalle(id_: int, usuario=None) -> Dict[str, Any]:
         r = {**gp._publica(f), "label": _etiqueta(f),
              "events": [{"at": gp._utc(e.at).isoformat(), "actor": e.actor, "event": e.event, "from": e.from_status, "to": e.to_status,
                          "comment": e.comment} for e in eventos]}
+    if r["kind"] == "complemento" and r["project"] in gp.proyectos():
+        try:
+            g = gp.de_solicitud(f)
+            r["resources"], r["usage"] = g["resources"], g["usage"]
+        except gp.PedidoInvalido:  # el proyecto cambió de configuración: se ve igual, sin la guía
+            pass
     if usuario is not None:
         mia = bool(usuario.oid) and r.get("requested_by", "").lower() == usuario.actor.lower()
         r["can"] = {"decide": es_admin(usuario) and r["status"] == EN_REVISION and not mia,
