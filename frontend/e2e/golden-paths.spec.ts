@@ -3,6 +3,9 @@ import { abrir, expect, test, Respuesta } from './mock-api';
 const GUARDRAILS = [{ label: 'Tags obligatorias', ok: true, detail: 'Todas' }];
 const opciones = (items: unknown[] = [], projects = [{ id: 'nexpos', repo: 'acme/nexpos', base: 'master', environment: 'prod', private: false }]) => ({
   configured: true, sizes_gb: [1, 10], items, projects,
+  tiers: { 'base-de-datos': { S: { label: 'S · Gratis', usd: 0, puntos: ['1 vCore'] }, M: { label: 'M · Siempre disponible', usd: 20, puntos: ['2 vCores'] } },
+    almacenamiento: { S: { label: 'S · Local', usd_gb: 0.02, puntos: ['LRS'] } } },
+  policy: { auto_max_usd: 5, max_usd: 200, l_reason_min: 40, max_open: 3 },
   paths: [{ id: 'base-de-datos', label: 'Base de datos SQL', description: 'Gratis' }, { id: 'almacenamiento', label: 'Almacenamiento de archivos', description: 'Privado' }],
 });
 const SOLICITUD = {
@@ -26,22 +29,29 @@ test.describe('golden paths', () => {
       'GET /api/activos/golden-paths': () => opciones(hechas),
       'GET /api/activos/golden-paths/vista': () => ({
         file: 'infra/terraform/gp_db_pedidos.tf', code: 'module "db_pedidos" {}', guardrails: GUARDRAILS, ok: true, cost_usd: 0, repo: 'acme/nexpos', base: 'master', owner: 'el responsable del proyecto',
+        tier: 'S', approval: { auto: false, detail: 'La revisa plataforma; te avisamos al decidir' },
+        resources: [{ tipo: 'Servidor Azure SQL', detalle: 'En centralus, solo Entra ID' }],
+        usage: { salidas: ['db_pedidos_server'], variables: { DB_SERVER: 'output db_pedidos_server' }, ejemplos: { Python: 'pyodbc.connect(...)' } },
       }),
       'POST /api/activos/golden-paths': () => { hechas = [SOLICITUD]; return SOLICITUD; },
       'GET /api/activos/golden-paths/1': () => ({ ...SOLICITUD, label: 'Base de datos SQL pedidos', events: EVENTOS, can: SIN_ACCIONES }),
     },
   });
 
-  test('se revisa el código antes de abrir el PR, y cambiar un dato obliga a revisar de nuevo', async ({ page, api }) => {
+  test('el asistente valida cada paso, revisa y envía con el nivel', async ({ page, api }) => {
     await abrir(page, 'activos/pedir', 'Pedir infraestructura');
+    await page.getByRole('button', { name: /Base de datos SQL/ }).click();
+    await page.getByRole('button', { name: 'Siguiente' }).click();
+    await page.getByLabel('Nombre').fill('1pedidos');
+    await expect(page.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
     await page.getByLabel('Nombre').fill('pedidos');
+    await page.getByRole('button', { name: 'Siguiente' }).click();
     await page.getByLabel('Para qué').fill('pedidos en línea');
     await page.getByRole('button', { name: 'Revisar' }).click();
+    await expect(page.getByText('La revisa plataforma')).toBeVisible();
+    await expect(page.getByText('Servidor Azure SQL')).toBeVisible();
+    await page.getByText(/Ver el Terraform/).click();
     await expect(page.getByText('module "db_pedidos" {}')).toBeVisible();
-    await page.getByLabel('Nombre').fill('pedidos2');
-    await expect(page.getByRole('button', { name: /Abrir el PR/ })).toHaveCount(0);
-    await page.getByLabel('Nombre').fill('pedidos');
-    await page.getByRole('button', { name: 'Revisar' }).click();
     await page.getByRole('button', { name: 'Enviar la solicitud' }).click();
     // Lleva al detalle: estado, PR, check y la línea de tiempo con quién decidió y su comentario.
     await expect(page.getByRole('link', { name: '#5' })).toHaveAttribute('href', 'https://github.com/acme/nexpos/pull/5');
@@ -50,7 +60,7 @@ test.describe('golden paths', () => {
     await expect(linea.getByText('Adelante')).toBeVisible();
     await page.getByRole('button', { name: '← Todas las solicitudes' }).click();
     await expect(page.getByText('Guardrails: cumple')).toBeVisible();
-    expect(api.lastBody('POST /api/activos/golden-paths')).toEqual({ path: 'base-de-datos', project: 'nexpos', name: 'pedidos', size_gb: null, reason: 'pedidos en línea' });
+    expect(api.lastBody('POST /api/activos/golden-paths')).toEqual({ path: 'base-de-datos', project: 'nexpos', name: 'pedidos', size_gb: null, tier: 'S', connection: null, reason: 'pedidos en línea' });
   });
 
   test.describe('rechazo', () => {
@@ -60,7 +70,9 @@ test.describe('golden paths', () => {
     } });
     test('muestra el motivo del servidor', async ({ page }) => {
       await abrir(page, 'activos/pedir', 'Pedir infraestructura');
+      await page.getByRole('button', { name: 'Siguiente' }).click();
       await page.getByLabel('Nombre').fill('pedidos');
+      await page.getByRole('button', { name: 'Siguiente' }).click();
       await page.getByLabel('Para qué').fill('pedidos en línea');
       await page.getByRole('button', { name: 'Revisar' }).click();
       await expect(page.getByText('Ese nombre no sirve.')).toBeVisible();
