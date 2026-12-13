@@ -684,3 +684,11 @@ def test_el_resumen_semanal_lo_redacta_el_modelo_con_las_cifras(monkeypatch):
     assert resumir(monkeypatch, datetime(2026, 10, 19, 6, tzinfo=timezone.utc), webhook, modelo) == "ok"
     assert '"total_usd": 2.0' in modelo.mensaje
     assert webhook.enviados[0][1]["embeds"][0]["description"].startswith("- El gasto se duplicó.")
+
+
+def test_solo_migrar_aplica_el_esquema_y_no_recolecta(monkeypatch):
+    """El CD lo corre antes de desplegar el API (13-dic: el código nuevo llegó antes que su esquema)."""
+    llamadas = []
+    monkeypatch.setattr(run, "migrar", lambda: llamadas.append("migrar"))
+    monkeypatch.setattr(run, "construir_contexto", lambda: llamadas.append("recolectar"))
+    assert run.main(["--solo-migrar"]) == 0 and llamadas == ["migrar"]
