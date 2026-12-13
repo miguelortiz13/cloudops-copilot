@@ -184,6 +184,19 @@ Qué cambió:
 
 **Para el piloto**: dar de alta la identidad del API en la organización (Basic, *Contribute* y *Contribute to pull requests*) y probar un PR real; no hay una organización de Azure DevOps disponible para probarlo aquí.
 
+## Resultado de la A7 (12-dic-2026)
+
+**Construido y validado** (`terraform validate`); **no aplicado**: falta el plan contra el laboratorio (sesiones de Azure y AWS vencidas) y un tenant donde desplegar qa.
+
+- **`private_network = true`** ([`privado.tf`](../../infra/terraform/privado.tf)): VNet con subred delegada a Container Apps y subred de endpoints; zonas DNS privadas; **entorno de Container Apps interno** (workload profiles de consumo) donde corren API, jobs y el **panel como contenedor**; **base, storage y Azure OpenAI solo por endpoint privado** (acceso público apagado); **Front Door Premium con WAF** (reglas administradas DRS 2.1 y bots) como **única entrada**, por Private Link al entorno: `/api` y `/mcp` al API, el resto al panel, en la misma dirección (sin CORS; el panel se construye con `VITE_API_URL=/`).
+- **Azure OpenAI** (`openai = { location = ... }`): cuenta sin claves (solo Entra ID), despliegue de chat y de embeddings, rol *Cognitive Services OpenAI User* para la identidad del API; el backend tiene el proveedor [`azure_openai.py`](../../backend/app/llm/azure_openai.py) (REST, identidad administrada, herramientas y embeddings) y la base de conocimiento ya no mezcla vectores de modelos distintos.
+- **Entornos dev, qa y prod**: un estado por entorno y ejemplos en [`infra/terraform/environments/`](../../infra/terraform/environments/) (qa con WAF en *Detection*, prod en *Prevention*, réplicas y modelo por entorno).
+- Con `private_network = false` (el laboratorio) no se crea nada nuevo; el único cambio de estado es mover el Static Web App a `module.web[0]` (bloque `moved`).
+
+**Pendiente de la aceptación**: aplicar en qa, aprobar la conexión de Private Link, y las pruebas de humo de [`environments/README.md`](../../infra/terraform/environments/README.md). Costo a tener en cuenta: Front Door Premium (~330 USD/mes fijo) y los endpoints privados (~7 USD/mes cada uno).
+
+**Deuda**: el entorno interno y el acceso público de la base van como recursos directos porque los módulos v0.4.0 no tienen esas opciones; proponer en `terraform-modules-iac` y volver a los módulos.
+
 ## Cómo se trabaja este plan
 
 - Todo en la rama **`develop`**, con commits directos y sin PR: `ci.yml` y `cd.yml` solo corren en `push` a `main` y en *pull requests*, así que trabajar en `develop` no dispara workflows ni despliegues.

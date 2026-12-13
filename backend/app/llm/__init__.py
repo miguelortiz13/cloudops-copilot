@@ -36,7 +36,12 @@ def proveedor() -> Optional[LLM]:
                 from app.llm.gemini import Gemini
 
                 _proveedor = Gemini(config.GEMINI_API_KEY, config.GEMINI_MODEL, config.LLM_TIMEOUT_SECONDS)
-            elif nombre not in ("gemini", "none"):
+            elif nombre == "azure-openai" and config.AZURE_OPENAI_ENDPOINT and config.AZURE_OPENAI_DEPLOYMENT:
+                from app.llm.azure_openai import AzureOpenAI
+
+                _proveedor = AzureOpenAI(config.AZURE_OPENAI_ENDPOINT, config.AZURE_OPENAI_DEPLOYMENT, config.LLM_TIMEOUT_SECONDS,
+                                         config.AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT)
+            elif nombre not in ("gemini", "azure-openai", "none"):
                 print(f"[llm] Proveedor desconocido '{nombre}': se usa el motor de reglas.")
             _iniciado = True
     return _proveedor

@@ -142,6 +142,8 @@ module "storage" {
   # Container Apps monta el File Share con la clave de la cuenta.
   shared_access_key_enabled = true
   file_shares               = { (local.data_share) = 1 }
+  # Con red privada, solo por endpoint privado (privado.tf).
+  public_network_access_enabled = !local.privado
   # Un contenedor por clúster de Kubernetes (kubernetes.tf).
   containers = [for c in var.kubernetes_clusters : "k8s-${c}"]
 }
@@ -181,7 +183,7 @@ module "api" {
 
   name                         = "ca-${local.base}-api"
   resource_group_name          = module.rg.name
-  container_app_environment_id = module.cae.id
+  container_app_environment_id = local.cae_id
   tags                         = local.tags
 
   # Por defecto 0 replicas en reposo: sin trafico no hay costo (la primera peticion tarda unos segundos).
@@ -211,7 +213,7 @@ module "api" {
     { ALERTS_INGEST_TOKEN = "alerts-ingest-token" },
   )
 
-  env = merge(local.profiles_env, local.github_enabled ? { GITHUB_APP_ID = var.github_app_id } : {}, length(var.golden_paths) > 0 ? { GOLDEN_PATHS = jsonencode(var.golden_paths) } : {}, {
+  env = merge(local.profiles_env, local.openai_env, local.github_enabled ? { GITHUB_APP_ID = var.github_app_id } : {}, length(var.golden_paths) > 0 ? { GOLDEN_PATHS = jsonencode(var.golden_paths) } : {}, {
     AZURE_MANAGED_IDENTITY_CLIENT_ID = module.api_identity.client_id
     AZURE_SUBSCRIPTION_ID            = var.subscription_id
     APP_NAME                         = var.app_display_name
@@ -219,8 +221,8 @@ module "api" {
     MANDATORY_TAGS                   = join(",", var.mandatory_tags)
     SHOWBACK_TAGS                    = join(",", var.showback_tags)
     DATA_DIR                         = local.data_mount_path
-    FRONTEND_URL                     = module.web.url
-    ALLOWED_ORIGINS                  = module.web.url
+    FRONTEND_URL                     = local.frontend_url
+    ALLOWED_ORIGINS                  = local.frontend_url
     TFSTATE_ACCOUNT                  = local.tfstate_sources
     AUTH_ENABLED                     = "true"
     AZURE_AD_TENANT_ID               = data.azurerm_client_config.current.tenant_id
@@ -251,6 +253,8 @@ module "api" {
 # Panel (Static Web App gratuita)
 # ---------------------------------------------------------------------------
 module "web" {
+  # Con red privada el panel es un contenedor detrás de Front Door (privado.tf): el Static Web App no se crea.
+  count  = local.privado ? 0 : 1
   source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/static-web-app?ref=v0.4.0"
 
   name                = "stapp-${local.base}"

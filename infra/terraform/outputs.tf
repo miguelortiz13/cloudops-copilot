@@ -15,12 +15,12 @@ output "api_container_app_name" {
 
 output "frontend_url" {
   description = "URL publica del panel."
-  value       = module.web.url
+  value       = local.frontend_url
 }
 
 output "static_web_app_api_key" {
   description = "Token de despliegue de la Static Web App."
-  value       = module.web.api_key
+  value       = try(module.web[0].api_key, null)
   sensitive   = true
 }
 

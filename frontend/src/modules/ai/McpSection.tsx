@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { del, get, post } from '../../lib/api';
-import { API_URL } from '../../lib/config';
+import { apiAbsoluta } from '../../lib/config';
 import { useApi } from '../../lib/useApi';
 import { dateTime, number } from '../../lib/format';
 import { useApp } from '../../state/hooks';
@@ -24,7 +24,7 @@ export function McpSection({ llamadas }: { llamadas?: { calls: number; errors: n
   const [error, setError] = useState<string | null>(null);
   const ahora = new Date().toISOString();
   const tokens = (data?.items ?? []).filter((t) => !t.revocado && t.vence > ahora);
-  const comando = (token: string) => `claude mcp add --transport http cloudops ${API_URL}/mcp --header "Authorization: Bearer ${token}"`;
+  const comando = (token: string) => `claude mcp add --transport http cloudops ${apiAbsoluta()}/mcp --header "Authorization: Bearer ${token}"`;
 
   const emitir = async () => {
     setError(null);

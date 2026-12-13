@@ -1,0 +1,22 @@
+# Entorno prod (plan 15, A7). Completar en una copia fuera del repositorio.
+location         = "eastus2"
+environment      = "prod"
+app_display_name = "CloudOps Copilot"
+org_name         = "<empresa>"
+subscription_id  = "<suscripción de la plataforma>"
+
+private_network    = true
+vnet_address_space = "10.62.0.0/16"
+web_image          = "<registro>/cloudops-panel:<versión>"
+waf_mode           = "Prevention"
+
+api_min_replicas = 2
+api_max_replicas = 5
+inventory_cron   = "30 * * * *"
+
+openai = { location = "eastus2", chat_capacity = 100 }
+
+# observed_management_group_ids = ["<id del management group del producto>"]
+# cost_export_url               = "https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>"
+# cost_export_storage_account_id = "<id de la cuenta de la exportación>"
+# findings_external_sources     = ["defender", "policy"]

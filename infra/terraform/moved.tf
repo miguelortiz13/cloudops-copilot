@@ -78,3 +78,9 @@ moved {
   from = azapi_resource.db
   to   = module.sql.azapi_resource.database
 }
+
+# El Static Web App pasó a ser condicional (plan 15, A7): con red privada el panel va detrás de Front Door.
+moved {
+  from = module.web
+  to   = module.web[0]
+}

@@ -118,6 +118,48 @@ variable "role_members" {
   }
 }
 
+variable "private_network" {
+  description = "Despliegue corporativo (plan 15, A7): VNet, entorno de Container Apps interno, endpoints privados y Front Door Premium con WAF como unica entrada. Requiere web_image."
+  type        = bool
+  default     = false
+}
+
+variable "vnet_address_space" {
+  description = "Rango de la VNet (/16): /23 para Container Apps y /24 para endpoints privados. Debe no chocar con las redes de la empresa."
+  type        = string
+  default     = "10.60.0.0/16"
+}
+
+variable "web_image" {
+  description = "Imagen del panel (frontend/Dockerfile, construida con VITE_API_URL=/) para private_network. Vacio sin red privada."
+  type        = string
+  default     = ""
+}
+
+variable "waf_mode" {
+  description = "Modo del WAF de Front Door: Detection para observar la primera semana, Prevention para bloquear."
+  type        = string
+  default     = "Prevention"
+
+  validation {
+    condition     = contains(["Detection", "Prevention"], var.waf_mode)
+    error_message = "Detection o Prevention."
+  }
+}
+
+variable "openai" {
+  description = "Azure OpenAI (plan 15, A7): cuenta, despliegue de chat y de embeddings; el API pasa a LLM_PROVIDER=azure-openai con su identidad. null = sin Azure OpenAI."
+  type = object({
+    location           = string
+    chat_model         = optional(string, "gpt-4.1-mini")
+    chat_version       = optional(string, "2025-04-14")
+    chat_capacity      = optional(number, 50)
+    embeddings_model   = optional(string, "text-embedding-3-small")
+    embeddings_version = optional(string, "1")
+  })
+  default = null
+}
+
 variable "api_min_replicas" {
   description = "Replicas minimas del API. 0 = escala a cero sin trafico (laboratorio); en produccion, 2 o mas (plan 15, A1)."
   type        = number

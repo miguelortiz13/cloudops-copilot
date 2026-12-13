@@ -27,7 +27,7 @@ locals {
     # Titulo y enlace de los avisos (app/collectors/notify.py).
     APP_NAME     = var.app_display_name
     ORG_NAME     = var.org_name
-    FRONTEND_URL = module.web.url
+    FRONTEND_URL = local.frontend_url
     # Resumen semanal redactado por el modelo (app/collectors/semanal.py); sin clave, sale con las cifras.
     GEMINI_MODEL        = var.gemini_model
     MONTHLY_BUDGETS_USD = join(",", [for nube, monto in var.monthly_budgets_usd : "${nube}=${monto}"])
@@ -55,7 +55,7 @@ module "collector" {
   name                         = "caj-${local.base}-collector"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
-  container_app_environment_id = module.cae.id
+  container_app_environment_id = local.cae_id
   tags                         = local.tags
 
   cron_expression            = var.collector_cron
@@ -66,7 +66,7 @@ module "collector" {
   image   = var.api_image
   command = ["python", "-m", "app.collectors.run"]
   volumes = { (local.data_share) = local.data_mount_path }
-  env     = merge(local.collector_env, local.aws_env, local.cost_export_env)
+  env     = merge(local.collector_env, local.aws_env, local.cost_export_env, local.openai_env)
 
   # La URL del webhook y la clave del modelo son credenciales: van como secretos, no como variables.
   secrets = merge(
@@ -110,7 +110,7 @@ module "collector_inventory" {
   name                         = "caj-${local.base}-inventory"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
-  container_app_environment_id = module.cae.id
+  container_app_environment_id = local.cae_id
   tags                         = local.tags
 
   cron_expression            = var.inventory_cron

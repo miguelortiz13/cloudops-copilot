@@ -1,7 +1,12 @@
 /** Configuración de compilación del panel (variables VITE_*). */
 
-export const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:8000';
+const API = import.meta.env.VITE_API_URL as string | undefined;
+/**
+ * Dónde está el API. `/` = en la misma dirección que el panel (detrás de Front Door, plan 15 A7): rutas relativas, sin CORS.
+ */
+export const API_URL = API === '/' ? '' : API?.replace(/\/$/, '') || 'http://localhost:8000';
+/** La URL absoluta del API, para lo que se copia fuera del panel (el comando MCP). */
+export const apiAbsoluta = () => API_URL || window.location.origin;
 
 export const USER_NAME = (import.meta.env.VITE_USER_DISPLAY_NAME as string | undefined) || 'Operador';
 export const USER_ROLE = (import.meta.env.VITE_USER_ROLE as string | undefined) || 'DevOps Engineer';

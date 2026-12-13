@@ -141,6 +141,10 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 # Embeddings de la base de conocimiento (app/ai/conocimiento.py). gemini-embedding-2 junta una lista en un solo vector.
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+# Azure OpenAI (LLM_PROVIDER=azure-openai, plan 15 A7): con la identidad administrada, sin clave.
+AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
+AZURE_OPENAI_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "").strip()
+AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT = os.getenv("AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT", "").strip()
 # Consultas al modelo por usuario (0 = sin limite). Ver app/llm/limits.py.
 LLM_MAX_REQUESTS_PER_HOUR = int(os.getenv("LLM_MAX_REQUESTS_PER_HOUR", "30"))
 LLM_MAX_REQUESTS_PER_DAY = int(os.getenv("LLM_MAX_REQUESTS_PER_DAY", "150"))
