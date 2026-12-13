@@ -83,11 +83,14 @@ def costos(periodo: str = "30d", nube: Optional[str] = None) -> Dict[str, Any]:
     if not c.get("available"):
         return {"error": c.get("message", "Sin costos recolectados."), "enlace": "#/costos/historial"}
 
-    def top(clave, campos):
-        return [{k: x.get(k) for k in campos} for x in c[clave][:10]]
+    # Montos a centavos: el modelo repite la cifra tal como la recibe (12.399 en vez de 12.40, eval del 7-dic).
+    dinero = lambda v: round(v, 2) if isinstance(v, (int, float)) else v  # noqa: E731
 
-    return {"periodo": c["label"], "desde": c["from"], "hasta": c["to"], "moneda": c["currency"], "total": c["total"],
-            "periodo_anterior": c["previous_total"], "variacion_pct": c["delta_percentage"],
+    def top(clave, campos):
+        return [{k: dinero(x.get(k)) if k == "cost" else x.get(k) for k in campos} for x in c[clave][:10]]
+
+    return {"periodo": c["label"], "desde": c["from"], "hasta": c["to"], "moneda": c["currency"], "total": dinero(c["total"]),
+            "periodo_anterior": dinero(c["previous_total"]), "variacion_pct": c["delta_percentage"],
             "por_cuenta": top("by_account", ("name", "cost", "share")), "por_servicio": top("by_service", ("key", "cost", "share")),
             "por_recurso": top("by_resource", ("name", "cost", "account", "type")), "datos_hasta": c["data_through"],
             "enlace": "#/costos/historial"}
