@@ -201,3 +201,13 @@ def test_el_vencimiento_no_se_pone_en_lo_que_no_es_especial(cliente):
     resp = cliente.post(f"/api/activos/golden-paths/{r['id']}/aprobar", headers=cliente.como("admin"),
                         json={"until": (date.today() + timedelta(days=5)).isoformat()})
     assert resp.status_code == 400
+
+
+def test_la_configuracion_desde_terraform_trae_los_opcionales_en_null(monkeypatch):
+    """jsonencode de la variable golden_paths manda cada opcional sin valor como null."""
+    nulos = {"resource_group": None, "identities": None, "budget_usd": None, "container_app_environment": None, "sql_location": None}
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({"sandbox": {**DEV["nexpos"], **nulos, "repo": "acme/sandbox"}}))
+    assert "sandbox" in golden_paths.proyectos()
+    monkeypatch.setenv("GOLDEN_PATHS", json.dumps({"sandbox": {**DEV["nexpos"], "repo": "acme/sandbox", "identities": ["rm -rf"]}}))
+    assert "sandbox" not in golden_paths.proyectos()
+

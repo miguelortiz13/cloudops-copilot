@@ -140,7 +140,7 @@ def _valido(nombre: str, p: Dict[str, Any]) -> bool:
         # Adopción (fase 9.4): el grupo de recursos y las identidades que el proyecto ya tiene, y su presupuesto mensual.
         and re.fullmatch(r"module\.[a-z0-9_]+\.name", str(p.get("resource_group") or "module.rg.name")) is not None
         and all(REFERENCIA.fullmatch(str(x)) for x in (p.get("identities") or []))
-        and isinstance(p.get("budget_usd", 0), (int, float))
+        and (p.get("budget_usd") is None or isinstance(p["budget_usd"], (int, float)))
         and re.fullmatch(r"((module\.[a-z0-9_]+)|(data\.azurerm_container_app_environment\.[a-z0-9_]+))\.id",
                          str(p.get("container_app_environment") or "module.x.id")) is not None)
 
