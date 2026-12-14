@@ -23,13 +23,16 @@ locals {
 }
 
 module "sql" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/mssql-serverless-free?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/mssql-serverless-free?ref=v0.6.0"
 
   server_name         = local.sql_server_name
   database_name       = "sqldb-${local.base}"
   resource_group_name = module.rg.name
   location            = var.sql_location
   tags                = local.tags
+
+  # Con red privada (plan 15, A7), solo por endpoint privado (privado.tf).
+  public_network_access_enabled = !local.privado
 
   entra_admin = {
     login_username = data.azuread_user.sql_admin.user_principal_name
