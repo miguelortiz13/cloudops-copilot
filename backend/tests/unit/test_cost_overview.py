@@ -81,6 +81,18 @@ def test_mes_en_curso_y_proyeccion_lineal():
     assert r["forecast_month"] == 28.0 + 2.0 * 17
 
 
+def test_proyeccion_con_estacionalidad_semanal():
+    # Laborables a 10 y fines de semana a 1: los dias que faltan se proyectan por su dia de la semana.
+    serie = {}
+    for i in range(1, 61):
+        d = HOY - timedelta(days=i)
+        serie[d.isoformat()] = 1.0 if d.weekday() >= 5 else 10.0
+    r = resumir_serie(serie, HOY)
+    faltan = [HOY + timedelta(days=i) for i in range(17)]  # 15..31 de octubre
+    esperado = sum(1.0 if d.weekday() >= 5 else 10.0 for d in faltan)
+    assert r["forecast_month"] == round(r["month_to_date"] + esperado, 2)
+
+
 def test_sin_periodo_previo_no_hay_delta():
     r = resumir_serie(serie_constante(2.0, 0.0), HOY)
     assert r["delta_percentage"] is None

@@ -9,7 +9,7 @@ Código: [`services/cost_overview_service.py`](../../backend/app/services/cost_o
 | Bloque | Qué muestra | Fuente |
 |---|---|---|
 | Cifra principal | Gasto de los últimos 30 días y variación frente a los 30 anteriores | Serie diaria |
-| Mes en curso | Facturado desde el día 1 y proyección lineal de cierre (promedio de los últimos 7 días) | Serie diaria |
+| Mes en curso | Facturado desde el día 1 y proyección de cierre con estacionalidad semanal (cada día que falta, al promedio de su día de la semana en las últimas 4 semanas) | Serie diaria |
 | Evolución diaria | 60 días en columnas: el periodo actual en acento y el anterior en gris como contexto; vista de tabla equivalente | Serie diaria |
 | Distribución | Por servicio, grupo de recursos, suscripción o región | Gasto por recurso |
 | Atribución por etiqueta | Showback por cada tag de `SHOWBACK_TAGS` y porcentaje sin etiquetar | Gasto por recurso + tags |

@@ -209,9 +209,17 @@ Qué cambió:
 - Se integra a `main` **por etapas**, con un solo PR `develop → main` por etapa: corre la CI una vez y se despliega una vez. Antes de cada PR se trae `main` a `develop` para que no haya sorpresas.
 - Las migraciones se acumulan en orden en `develop` y se aplican juntas al desplegar.
 
-## Decisiones abiertas
+## Decisiones
 
-1. **Repositorios del producto**: ¿GitHub, Azure DevOps o ambos?
+**Tomadas (14-dic-2026)**
+
+- **Repositorios: GitHub.** Los PRs de las solicitudes y los checks siguen por la GitHub App. El proveedor de Azure DevOps (A6) queda construido pero en pausa: no se prueba ni se amplía por ahora.
+- **Una sola empresa**: la plataforma se adapta a una organización; su equipo seguirá haciendo cambios de su lado.
+- El tenant corporativo (A7 real) y el piloto (A8) esperan; se validan después.
+
+**Abiertas**: se responden con la [consulta al tenant corporativo](15-consulta-tenant-corporativo.md), que un agente corre con permisos de lectura en la sesión de la empresa.
+
+1. ~~Repositorios del producto~~ (GitHub).
 2. **Facturación**: ¿EA, MCA o pago por uso? Define el scope de las exportaciones de costos.
 3. **Kubernetes**: ¿Prometheus administrado / Container Insights ya en uso, o el agente propio?
 4. **Red**: ¿la plataforma debe ser solo privada (VPN/ExpressRoute) o con entrada pública detrás de Front Door?
