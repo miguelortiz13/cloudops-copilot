@@ -78,7 +78,11 @@ borrador → enviada → en revisión ──→ aprobada → PR abierto → chec
 | Entrega | Estado |
 |---|---|
 | 9.1 Flujo de solicitudes: complementos y especiales, revisión del administrador con comentarios, cambios pedidos y reenvío, aprobación por política (admin y dev S), línea de tiempo, avisos y *Mis pendientes* | Hecho |
-| 9.2 a 9.6 | Pendiente |
+| 9.2 Módulos `stack-web-api` con tiers S/M/L y `terraform test` (terraform-modules-iac v0.5.0) | Hecho |
+| 9.3 Stack nuevo y cambio desde el panel: formulario con manifiesto, costo por tier, vista previa con *diff* y delta de costo; el PR crea o reemplaza `stack_<nombre>.tf` | Hecho |
+| 9.4 Adopción y complementos: un complemento se conecta a `stack:<nombre>` (su identidad y su grupo de recursos), a identidades del proyecto (`identities`) y al grupo adoptado (`resource_group`); presupuesto del proyecto (`budget_usd`) | Hecho |
+| 9.5 Verificación y vida del stack: tag `StackRequest` en el inventario (*activo* o *incompleto* a las 48 h), registro en el catálogo de servicios, costo real a 30 días, cambio aplicado al fusionar, baja con PR que borra el archivo y retira el stack | Hecho |
+| 9.6 Especiales como excepción con vencimiento (90 días o fecha del administrador), PR vinculado y check *fuera de catálogo* que queda en rojo al vencer; stacks `worker` y `web-completa` | Hecho |
 
 ## Fuera de alcance
 

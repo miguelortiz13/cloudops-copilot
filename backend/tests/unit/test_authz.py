@@ -150,3 +150,57 @@ def test_sin_autenticacion_todo_es_administrador(cliente, monkeypatch):
 def test_un_grupo_desconocido_no_da_permisos(cliente, monkeypatch):
     monkeypatch.delenv("AUTHZ_GROUP_ADMIN")
     assert cliente.get("/api/me", headers=como("grupo-admin")).json()["role"] == "lector"
+
+
+# --- Una prueba por endpoint y rol (plan 06): el rol que cada ruta declara se cumple de verdad. ---
+
+def _rol_declarado(dependant):
+    """El rol de `requiere(...)` en el árbol de dependencias de la ruta, o None."""
+    for d in dependant.dependencies:
+        if getattr(d.call, "__qualname__", "") == "requiere.<locals>.verificar":
+            return d.call.__closure__[0].cell_contents
+        rol = _rol_declarado(d)
+        if rol:
+            return rol
+    return None
+
+
+def _rutas():
+    from fastapi.routing import APIRoute
+
+    from app.main import app
+
+    # FastAPI 0.16x guarda cada include_router como un envoltorio: las rutas están en original_router (sin prefijo extra).
+    rutas = [x for r in app.routes for x in getattr(getattr(r, "original_router", None), "routes", [r])]
+    for r in rutas:
+        if isinstance(r, APIRoute) and r.path.startswith("/api/"):
+            for m in r.methods - {"HEAD", "OPTIONS"}:
+                yield m, r.path, _rol_declarado(r.dependant)
+
+
+# Escrituras sin rol mínimo declarado: cualquier usuario autenticado puede hacerlas y la regla vive en el dominio
+# (lo suyo, su equipo, o un canal firmado). Si aparece otra, hay que decidir su rol o agregarla aquí con su motivo.
+CONSULTAS_POR_POST = {("POST", f"/api/inventory/{x}") for x in ("export", "history", "manual-creations", "resources", "summary", "tag-compliance")} | {
+    ("POST", "/api/iac/terraform-coverage")}  # leen con filtros en el cuerpo: exigen sesión, no rol
+CANALES_FIRMADOS = {("POST", "/api/alerts/alertmanager"), ("POST", "/api/alerts/azure-monitor"), ("POST", "/api/ia/evals/ingesta"),
+                    ("POST", "/api/teams/webhook")}  # fuera de Entra ID: token de ingesta o JWT de Bot Framework
+ESCRITURAS_DE_LECTOR = CONSULTAS_POR_POST | CANALES_FIRMADOS
+
+
+def test_toda_escritura_declara_su_rol():
+    sin_rol = sorted((m, p) for m, p, rol in _rutas() if m != "GET" and rol is None and (m, p) not in ESCRITURAS_DE_LECTOR)
+    assert sin_rol == []
+
+
+@pytest.mark.parametrize("metodo,ruta,rol", sorted((m, p, r) for m, p, r in _rutas() if r in ("operador", "administrador")))
+def test_cada_endpoint_niega_al_rol_inferior(cliente, metodo, ruta, rol):
+    inferior = "lector" if rol == "operador" else "operador"
+    r = cliente.request(metodo, ruta.replace("{", "").replace("}", "").replace("id_", "1"), headers=como(inferior), json={})
+    assert r.status_code == 403, f"{metodo} {ruta} con {inferior}: {r.status_code}"
+
+
+@pytest.mark.parametrize("ruta", sorted(p for m, p in CANALES_FIRMADOS if p != "/api/teams/webhook"))
+def test_los_canales_de_ingesta_rechazan_sin_su_token(cliente, monkeypatch, ruta):
+    monkeypatch.setenv("ALERTS_INGEST_TOKEN", "secreto-de-prueba")
+    assert cliente.post(ruta, json={}).status_code in (401, 403)
+    assert cliente.post(ruta, headers=como("admin"), json={}).status_code in (401, 403)  # una sesión de Entra no basta

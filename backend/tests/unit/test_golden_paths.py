@@ -50,7 +50,7 @@ class GitHub:
             raise github_app.ErrorGitHub("GitHub respondió 404", 404)
         if "/git/ref/heads/" in ruta:
             return {"object": {"sha": "abc"}}
-        if metodo == "PUT":
+        if metodo in ("PUT", "DELETE"):
             return {"commit": {"sha": "c1"}}
         if "/statuses/" in ruta:
             return {}
@@ -115,7 +115,7 @@ def test_un_equipo_pide_una_base_y_el_pr_sale_con_lo_justo(cliente):
     codigo = base64.b64decode(archivo["content"]).decode()
     assert pr["base"] == "master" and pr["head"] == archivo["branch"] == "feature/golden-path-1-db-orders"
     assert any(r == "/repos/acme/nexpos/contents/infra/terraform/gp_db_orders.tf" for m, r, *_ in cliente.github.llamadas if m == "PUT")
-    assert codigo.count("?ref=v0.4.0") == 3 and 'location    = "centralus"' in codigo and "owner       = var.owner" in codigo
+    assert codigo.count("?ref=v0.5.0") == 3 and 'location    = "centralus"' in codigo and "owner       = var.owner" in codigo
     # Repositorio público: ni quién ni por qué.
     for publicado in (codigo, json.dumps(pr), archivo["message"]):
         assert "@" not in publicado and "pedidos en línea" not in publicado
@@ -216,7 +216,7 @@ def test_la_clave_invalida_no_filtra_detalles(monkeypatch):
 def test_lo_generado_cumple_los_guardrails_que_corren_en_el_pr(cliente, camino, gb):
     g = golden_paths.generar(camino, "nexpos", "orders", gb, 1, "ana@x.com")
     assert g["ok"] and golden_paths.revisar_codigo(g["code"], golden_paths.proyectos()["nexpos"]) == []
-    assert g["code"].count("?ref=v0.4.0") == g["code"].count("source =")
+    assert g["code"].count("?ref=v0.5.0") == g["code"].count("source =")
 
 
 def test_secretos_y_servicio(cliente):
@@ -385,7 +385,7 @@ def test_asistente_niveles_conexion_y_validaciones(cliente, monkeypatch):
     assert vista(tier="X").status_code == 400
     # Conexión: solo a un servicio pedido en el proyecto; con él, el PR lleva la asignación del rol de datos.
     sin = vista(connection="pagos").json()
-    assert not sin["ok"] and "No hay un servicio pagos" in next(g["detail"] for g in sin["guardrails"] if not g["ok"])
+    assert not sin["ok"] and "No hay un servicio o stack pagos" in next(g["detail"] for g in sin["guardrails"] if not g["ok"])
     assert cliente.aprobado(path="servicio", name="pagos").json()["status"] == "abierto"
     con = vista(connection="pagos").json()
     assert con["ok"] and "principal_id         = module.ca_pagos_identity.principal_id" in con["code"]

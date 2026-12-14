@@ -68,8 +68,8 @@ def _git(repo: str, ruta: str) -> str:
 
 
 def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo: str, cuerpo: str,
-             exige_privado: bool = False) -> Tuple[int, str, str]:
-    """Un PR que agrega un archivo. Devuelve (número, url, sha del commit). Si algo falla después de crear la rama, la borra."""
+             exige_privado: bool = False, modo: str = "crear") -> Tuple[int, str, str]:
+    """Un PR que agrega (`crear`), reemplaza (`cambiar`) o quita (`borrar`) un archivo, como el de GitHub."""
     token = _token()
     org, proyecto, nombre = _partes(repo)
     v = f"api-version={VERSION}"
@@ -80,20 +80,25 @@ def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo:
     try:
         _pedir("GET", _git(repo, f"/items?path={quote('/' + ruta)}&versionDescriptor.version={quote(base)}"
                                  f"&versionDescriptor.versionType=branch&{v}"), token)
+        existe = True
     except ErrorAzureDevOps as exc:
         if exc.estado != 404:
             raise
-    else:
+        existe = False
+    if modo == "crear" and existe:
         raise ErrorAzureDevOps(f"Ya existe {ruta} en {base}: elige otro nombre.", 422)
+    if modo != "crear" and not existe:
+        raise ErrorAzureDevOps(f"No existe {ruta} en {base}: no hay nada que cambiar.", 404)
     refs = _pedir("GET", _git(repo, f"/refs?filter={quote('heads/' + base)}&{v}"), token).get("value") or []
     padre = next((r["objectId"] for r in refs if r["name"] == f"refs/heads/{base}"), None)
     if padre is None:
         raise ErrorAzureDevOps(f"No existe la rama {base} en {repo}.", 404)
     empuje = _pedir("POST", _git(repo, f"/pushes?{v}"), token, {
         "refUpdates": [{"name": f"refs/heads/{rama}", "oldObjectId": CERO}],
-        "commits": [{"comment": titulo, "parents": [padre], "changes": [{
-            "changeType": "add", "item": {"path": "/" + ruta},
-            "newContent": {"content": base64.b64encode(contenido.encode()).decode(), "contentType": "base64encoded"}}]}]})
+        "commits": [{"comment": titulo, "parents": [padre], "changes": [
+            {"changeType": "delete", "item": {"path": "/" + ruta}} if modo == "borrar" else {
+                "changeType": "edit" if modo == "cambiar" else "add", "item": {"path": "/" + ruta},
+                "newContent": {"content": base64.b64encode(contenido.encode()).decode(), "contentType": "base64encoded"}}]}]})
     sha = empuje["commits"][0]["commitId"]
     try:
         pr = _pedir("POST", _git(repo, f"/pullrequests?{v}"), token, {

@@ -198,22 +198,17 @@ module "api" {
   # Sin clave, el chat y el generador de IaC usan el motor de reglas.
   # Credenciales como secretos: la clave del modelo, el webhook (reportes de incidentes) y el
   # token con que Alertmanager se autentica en /api/alerts/alertmanager.
-  secrets = merge(
-    local.gemini_enabled ? { "gemini-api-key" = var.gemini_api_key } : {},
-    local.notify_enabled ? { "notify-webhook-url" = var.notify_webhook_url } : {},
-    local.area_notify_secret,
-    local.github_enabled ? { "github-app-private-key" = var.github_app_private_key } : {},
-    { "alerts-ingest-token" = random_password.alerts_ingest.result },
-  )
+  key_vault_secrets = local.kv_ref
   secret_env = merge(
     local.gemini_enabled ? { GEMINI_API_KEY = "gemini-api-key" } : {},
     local.notify_enabled ? { NOTIFY_WEBHOOK_URL = "notify-webhook-url" } : {},
     local.area_notify_env,
     local.github_enabled ? { GITHUB_APP_PRIVATE_KEY = "github-app-private-key" } : {},
     { ALERTS_INGEST_TOKEN = "alerts-ingest-token" },
+    local.mcp_secret_env,
   )
 
-  env = merge(local.profiles_env, local.openai_env, local.github_enabled ? { GITHUB_APP_ID = var.github_app_id } : {}, length(var.golden_paths) > 0 ? { GOLDEN_PATHS = jsonencode(var.golden_paths) } : {}, {
+  env = merge(local.profiles_env, local.openai_env, local.mcp_env, local.github_enabled ? { GITHUB_APP_ID = var.github_app_id } : {}, length(var.golden_paths) > 0 ? { GOLDEN_PATHS = jsonencode(var.golden_paths) } : {}, {
     AZURE_MANAGED_IDENTITY_CLIENT_ID = module.api_identity.client_id
     AZURE_SUBSCRIPTION_ID            = var.subscription_id
     APP_NAME                         = var.app_display_name

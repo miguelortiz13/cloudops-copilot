@@ -67,11 +67,8 @@ module "k8s_watch" {
     API_URL = module.api.url
   }
 
-  secrets = merge({
-    "notify-webhook-url"  = var.notify_webhook_url
-    "alerts-ingest-token" = random_password.alerts_ingest.result
-  }, local.area_notify_secret)
-  secret_env = merge({ NOTIFY_WEBHOOK_URL = "notify-webhook-url", ALERTS_INGEST_TOKEN = "alerts-ingest-token" }, local.area_notify_env)
+  key_vault_secrets = { for k, v in local.kv_ref : k => v if contains(["notify-webhook-url", "alerts-ingest-token", "notify-area-webhooks"], k) }
+  secret_env        = merge(local.notify_enabled ? { NOTIFY_WEBHOOK_URL = "notify-webhook-url" } : {}, { ALERTS_INGEST_TOKEN = "alerts-ingest-token" }, local.area_notify_env)
 }
 
 # ---------------------------------------------------------------------------

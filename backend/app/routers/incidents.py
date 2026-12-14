@@ -99,7 +99,7 @@ def _resumen(i: Incident) -> dict:
     return {"id": i.id, "title": i.title, "severity": i.severity, "status": i.status, "cluster": i.cluster,
             "source": i.source, "opened_at": _iso(i.opened_at), "resolved_at": _iso(i.resolved_at),
             "diagnosis_status": i.diagnosis_status, "feedback": i.feedback, "alerts": len(i.alerts),
-            "assignee": i.assignee, "closed_reason": i.closed_reason, "parent_id": i.parent_id}
+            "assignee": i.assignee, "closed_reason": i.closed_reason, "parent_id": i.parent_id, "has_postmortem": bool(i.postmortem)}
 
 
 @router.get("/api/incidents")

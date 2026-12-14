@@ -114,7 +114,7 @@ Los clientes nunca hablan con el modelo directamente: pasan por el motor, que us
 | IA-2 · Mapeo al OWASP Top 10 para aplicaciones LLM ([ai-agents](../modules/ai-agents.md#seguridad-de-agentes-owasp-top-10-para-aplicaciones-llm)) | Hecho |
 | IA-3 · Servidor MCP (Streamable HTTP en `/mcp`) con las herramientas del registro, más `incidentes` e `incidente` | Hecho |
 | IA-3 · Tokens MCP de Lector emitidos y revocados en *Plataforma → IA*, con auditoría, trazas y cupo por token | Hecho |
-| IA-3 · Recursos MCP (ficha, incidente, post-mortem) y MCP como cliente (GitHub) | Pendiente: el detalle del incidente ya sale como herramienta |
+| IA-3 · Recursos MCP (ficha, incidente, post-mortem) y MCP como cliente (GitHub u otro servidor, con lista de herramientas permitidas) | Hecho ([detalle](../modules/ai-agents.md#recursos-mcp)) |
 | IA-4 · Runbooks (9) y guía del panel en `backend/conocimiento/` ([índice](../runbooks/README.md)) | Hecho |
 | IA-4 · Índice incremental con embeddings de Gemini y búsqueda híbrida (BM25 + vectores, RRF); herramienta `buscar_conocimiento` en chat, diagnóstico y MCP | Hecho |
 | IA-4 · El diagnóstico cita el incidente resuelto parecido; el borrador de excepción usa justificaciones aprobadas | Hecho |
