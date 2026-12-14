@@ -86,7 +86,7 @@ gantt
 | 6 | Estados de Terraform en S3 con resolución de ARN | **Cumplido en parte** (19-oct-2026): los estados que ya lee la plataforma reconocen los recursos de AWS por su atributo `arn` (9 recursos del laboratorio en IaC). Leer estados guardados en S3 queda para cuando exista un bucket de estados |
 | 7 | Actividad desde CloudTrail | **Implementado** (18-oct-2026): quién creó cada recurso en los últimos 90 días (historial de eventos, sin trail); persona vs. automatización (Terraform, servicios de AWS) |
 | 8 | Filtros por proveedor y cuenta en todo el panel | **Implementado** (18-oct-2026): selector único por nube y cuenta; hallazgos, activos y reporte se filtran en el navegador, el historial de costos en el servidor (por nube completa, precalculado); las vistas en vivo de Azure avisan si el filtro no incluye Azure |
-| 9 | Inventario de clústeres EKS | **Pendiente sin bloqueo**: los clústeres EKS ya entran al inventario como `kubernetes.cluster`. El panel no tiene página de Kubernetes (vive en el agente de IA) y el laboratorio no tiene clústeres: se hace cuando exista uno |
+| 9 | Inventario de clústeres EKS | **Pendiente sin bloqueo**: los clústeres EKS ya entran al inventario como `kubernetes.cluster`. La página de Kubernetes ya los muestra si tienen agente; el laboratorio no tiene clústeres EKS: se prueba cuando exista uno |
 
 **Criterios de salida:** una cuenta de AWS de laboratorio aparece en todas las vistas con datos reales; ninguna llave de AWS guardada; la factura de AWS del mes coincide con el panel.
 
@@ -102,12 +102,12 @@ gantt
 |---|---|
 | Motor de eventos y notificaciones (Teams, Slack, correo) con deduplicación | Integraciones · **En curso** (20-oct-2026): paso `notify` del job con `finding.opened` (alta y crítica), `collector.failed`, `cost.anomaly` (media de 14 días + 3σ o el doble, desde 0,50 USD) y `budget.threshold` (80 %, 100 % y pronóstico) a un webhook de Discord, Slack o Teams, sin repetir avisos; `resource.unmanaged_created` (28-oct-2026): recursos creados a mano fuera de Terraform, con quién los creó. Faltan correo y enrutamiento por severidad o cuenta |
 | PR de remediación con bloque `import` (GitHub App) | IaC / Hallazgos |
-| Anomalías estadísticas y pronóstico con estacionalidad | Costos · **En parte** (22-oct-2026): anomalía diaria por cuenta (14 días, 3σ o 2×) y pronóstico lineal del mes; falta la estacionalidad |
+| Anomalías estadísticas y pronóstico con estacionalidad | Costos · **Hecho** (14-dic-2026): anomalía diaria por cuenta (14 días, 3σ o 2×) y pronóstico del mes con estacionalidad semanal (promedio por día de la semana en las últimas 4 semanas) |
 | Seguimiento del ahorro realizado | Costos |
 | Presupuestos con alertas | Costos · **Hecho** (22-oct-2026): presupuesto mensual por nube (`monthly_budgets_usd`) con aviso al 80 %, 100 % y por pronóstico |
 | Vista de cumplimiento por control con excepciones | Cumplimiento |
 | Agentes con herramientas, citas y conjunto de evaluación | Agentes · **Hecho** (29-oct-2026): motor con 7 herramientas de solo lectura y citas al panel; conjunto de evaluación con 8 de 8 aciertos. Sigue el diagnóstico de incidentes ([plan](09-agentes-ia.md), etapa B) |
-| Página de Kubernetes y hallazgos de clúster | Kubernetes · **En curso** (24-oct-2026): agente de solo lectura dentro del clúster (AKS, EKS o fuera de la nube) y página con salud, nodos, cargas e incidencias; avisos casi en vivo, logs de los pods con problemas y chat sobre la foto; clústeres en el inventario y hallazgos de seguridad mapeados a CIS Kubernetes; flota con versión y fin de soporte, sin AKS Run Command ([plan del módulo](08-kubernetes.md)); falta la historia de incidencias |
+| Página de Kubernetes y hallazgos de clúster | Kubernetes · **Hecho**: agente de solo lectura dentro del clúster (AKS, EKS o fuera de la nube) y página con salud, nodos, cargas e incidencias; avisos casi en vivo, logs de los pods con problemas y chat sobre la foto; clústeres en el inventario y hallazgos de seguridad mapeados a CIS Kubernetes; flota con versión y fin de soporte, sin AKS Run Command ([plan del módulo](08-kubernetes.md)); historia de incidencias con su duración |
 | Reporte ejecutivo mensual en PDF | Reportes · **Hecho** (23-oct-2026): PDF de costos contra presupuesto, hallazgos, inventario y salud del job, descargable en Reportes; el paso `report` del job lo envía solo el día 4 al webhook de avisos (adjunto en Discord, enlace en Slack y Teams) |
 | Bot de Teams con credencial federada | Integraciones |
 | Bloque "Qué cambió" y "Mis pendientes" en el resumen | Resumen |
