@@ -50,12 +50,13 @@ locals {
 }
 
 module "collector" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.6.1"
 
   name                         = "caj-${local.base}-collector"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
   container_app_environment_id = local.cae_id
+  workload_profile_name        = local.workload_profile
   tags                         = local.tags
 
   cron_expression            = var.collector_cron
@@ -101,12 +102,13 @@ resource "azurerm_role_assignment" "cost_export_reader" {
 # Inventario por hora (Resource Graph es barato): el panel ve altas y bajas sin esperar al job diario.
 module "collector_inventory" {
   count  = var.inventory_cron != "" ? 1 : 0
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.6.1"
 
   name                         = "caj-${local.base}-inventory"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
   container_app_environment_id = local.cae_id
+  workload_profile_name        = local.workload_profile
   tags                         = local.tags
 
   cron_expression            = var.inventory_cron

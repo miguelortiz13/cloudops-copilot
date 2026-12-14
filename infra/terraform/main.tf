@@ -166,7 +166,7 @@ resource "azurerm_log_analytics_workspace" "logs" {
 }
 
 module "cae" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-environment?ref=v0.6.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-environment?ref=v0.6.1"
 
   name                       = "cae-${local.base}"
   resource_group_name        = module.rg.name
@@ -185,11 +185,12 @@ module "cae" {
 }
 
 module "api" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app?ref=v0.6.1"
 
   name                         = "ca-${local.base}-api"
   resource_group_name          = module.rg.name
   container_app_environment_id = local.cae_id
+  workload_profile_name        = local.workload_profile
   tags                         = local.tags
 
   # Por defecto 0 replicas en reposo: sin trafico no hay costo (la primera peticion tarda unos segundos).
