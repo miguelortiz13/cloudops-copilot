@@ -195,7 +195,7 @@ Qué cambió:
 
 **Pendiente de la aceptación**: aplicar en qa, aprobar la conexión de Private Link, y las pruebas de humo de [`environments/README.md`](../../infra/terraform/environments/README.md). Costo a tener en cuenta: Front Door Premium (~330 USD/mes fijo) y los endpoints privados (~7 USD/mes cada uno).
 
-**Deuda**: el entorno interno y el acceso público de la base van como recursos directos porque los módulos v0.4.0 no tienen esas opciones; proponer en `terraform-modules-iac` y volver a los módulos.
+**Deuda saldada (14-dic)**: el entorno interno (con workload profiles) y la base sin acceso público son opciones de `terraform-modules-iac` v0.6.0; `module.cae` pasa a interno con red privada (antes se creaba un segundo entorno) y el plan de dev no cambia. La imagen del panel recibe también el inicio de sesión (`VITE_AZURE_AD_*`, `VITE_API_SCOPE`).
 
 ## Cómo se trabaja este plan
 

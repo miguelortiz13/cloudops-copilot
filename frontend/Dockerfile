@@ -7,7 +7,12 @@ COPY . .
 # Las variables VITE_* se resuelven en tiempo de compilacion.
 ARG VITE_API_URL=http://localhost:8000
 ARG VITE_USER_DISPLAY_NAME=Operador
-ENV VITE_API_URL=$VITE_API_URL VITE_USER_DISPLAY_NAME=$VITE_USER_DISPLAY_NAME
+# Inicio de sesión con Entra ID (valores públicos: salen de `terraform output`). Vacíos = panel sin login (local).
+ARG VITE_AZURE_AD_CLIENT_ID=
+ARG VITE_AZURE_AD_TENANT_ID=
+ARG VITE_API_SCOPE=
+ENV VITE_API_URL=$VITE_API_URL VITE_USER_DISPLAY_NAME=$VITE_USER_DISPLAY_NAME \
+    VITE_AZURE_AD_CLIENT_ID=$VITE_AZURE_AD_CLIENT_ID VITE_AZURE_AD_TENANT_ID=$VITE_AZURE_AD_TENANT_ID VITE_API_SCOPE=$VITE_API_SCOPE
 RUN npm run build
 
 FROM nginx:1.27-alpine

@@ -20,8 +20,13 @@ Después del primer apply con red privada:
 
 1. **Aprobar la conexión de Private Link** de Front Door en el entorno interno de Container Apps (una vez):
    `az network private-endpoint-connection list --id $(terraform output -raw ...)` y `approve` la pendiente.
-2. **Imagen del panel** con el API en la misma dirección: `docker build --build-arg VITE_API_URL=/ frontend/`, publicarla en el
-   registro y pasarla en `web_image`.
+2. **Imagen del panel** con el API en la misma dirección y el inicio de sesión del entorno, publicarla en el registro y
+   pasarla en `web_image`:
+   ```bash
+   docker build --build-arg VITE_API_URL=/ --build-arg VITE_AZURE_AD_CLIENT_ID=$(terraform output -raw spa_client_id) \
+     --build-arg VITE_AZURE_AD_TENANT_ID=$(terraform output -raw tenant_id) --build-arg VITE_API_SCOPE=$(terraform output -raw api_scope) frontend/
+   ```
+   En el primer apply no existe todavía: cualquier imagen que sirva en el puerto 80 deja crear el entorno.
 3. **Pruebas de humo** contra la URL de Front Door (`terraform output frontend_url`): `/` responde el panel, `/api/inventory/health`
    el API, y ningún otro nombre de la plataforma resuelve a una IP pública (`nslookup` de la base, el storage y Azure OpenAI
    desde fuera de la VNet no deben dar acceso).

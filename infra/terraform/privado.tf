@@ -4,7 +4,7 @@
 #
 # Con private_network = true:
 #   - VNet con una subred para Container Apps y otra para endpoints privados, y las zonas DNS privadas.
-#   - Entorno de Container Apps INTERNO (workload profiles de consumo): API, panel y jobs sin IP pública.
+#   - El entorno de Container Apps (module.cae) pasa a INTERNO, con workload profiles de consumo: API, panel y jobs sin IP pública.
 #   - Entrada única: Azure Front Door Premium con WAF (reglas administradas de Microsoft y bots), conectado al
 #     entorno por Private Link. /api y /mcp van al API; el resto, al panel (contenedor nginx, var.web_image).
 #   - Base, storage y Azure OpenAI solo por endpoint privado (acceso público desactivado).
@@ -14,16 +14,15 @@
 # Después del primer apply hay que APROBAR la conexión de Private Link de Front Door en el entorno (una vez):
 #   az network private-endpoint-connection list --id <id del entorno interno>   → approve
 #
-# shortcut: el entorno interno y el acceso público de la base se resuelven aquí con recursos directos porque los módulos
-# v0.4.0 no tienen esas opciones; pasarlos a terraform-modules-iac (internal_load_balancer_enabled, workload profiles,
-# public_network_access_enabled en mssql) y volver a usar los módulos.
+# El entorno interno y la base sin acceso público son opciones de los módulos (terraform-modules-iac v0.6.0): main.tf y
+# database.tf.
 
 locals {
   privado = var.private_network
   zonas = local.privado ? toset(concat(["privatelink.database.windows.net", "privatelink.file.core.windows.net",
   "privatelink.blob.core.windows.net"], var.openai == null ? [] : ["privatelink.openai.azure.com"])) : toset([])
   # El entorno donde corren API, jobs y panel, y la URL del panel (y del API, misma dirección detrás de Front Door).
-  cae_id       = local.privado ? azurerm_container_app_environment.privado[0].id : module.cae.id
+  cae_id       = module.cae.id
   frontend_url = local.privado ? "https://${azurerm_cdn_frontdoor_endpoint.this[0].host_name}" : module.web[0].url
 }
 
@@ -105,43 +104,6 @@ resource "azurerm_private_endpoint" "this" {
   }
 }
 
-# El módulo de la base no expone el acceso público: se apaga sobre el servidor (ver shortcut arriba).
-resource "azapi_update_resource" "sql_sin_acceso_publico" {
-  count       = local.privado ? 1 : 0
-  type        = "Microsoft.Sql/servers@2023-08-01"
-  resource_id = module.sql.server_id
-  body        = { properties = { publicNetworkAccess = "Disabled" } }
-  depends_on  = [azurerm_private_endpoint.this]
-}
-
-resource "azurerm_container_app_environment" "privado" {
-  count                          = local.privado ? 1 : 0
-  name                           = "cae-${local.base}-interno"
-  resource_group_name            = module.rg.name
-  location                       = module.rg.location
-  log_analytics_workspace_id     = azurerm_log_analytics_workspace.logs.id
-  logs_destination               = "log-analytics"
-  infrastructure_subnet_id       = azurerm_subnet.cae[0].id
-  internal_load_balancer_enabled = true
-  tags                           = local.tags
-
-  # Private Link de Front Door exige un entorno con workload profiles; el de consumo no tiene cargo fijo.
-  workload_profile {
-    name                  = "Consumption"
-    workload_profile_type = "Consumption"
-  }
-}
-
-resource "azurerm_container_app_environment_storage" "privado" {
-  count                        = local.privado ? 1 : 0
-  name                         = local.data_share
-  container_app_environment_id = azurerm_container_app_environment.privado[0].id
-  account_name                 = module.storage.name
-  share_name                   = local.data_share
-  access_key                   = module.storage.primary_access_key
-  access_mode                  = "ReadWrite"
-}
-
 # El panel como contenedor (nginx) en el entorno interno: el Static Web App sería un endpoint público más.
 module "panel" {
   count  = local.privado ? 1 : 0
@@ -209,7 +171,7 @@ resource "azurerm_cdn_frontdoor_origin" "this" {
   private_link {
     target_type            = "managedEnvironments"
     location               = module.rg.location
-    private_link_target_id = azurerm_container_app_environment.privado[0].id
+    private_link_target_id = module.cae.id
     request_message        = "Front Door de ${var.app_display_name}"
   }
 }

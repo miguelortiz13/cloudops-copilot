@@ -166,7 +166,7 @@ resource "azurerm_log_analytics_workspace" "logs" {
 }
 
 module "cae" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-environment?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-environment?ref=v0.6.0"
 
   name                       = "cae-${local.base}"
   resource_group_name        = module.rg.name
@@ -176,6 +176,12 @@ module "cae" {
 
   storages            = { (local.data_share) = { account_name = module.storage.name, share_name = local.data_share } }
   storage_access_keys = { (local.data_share) = module.storage.primary_access_key }
+
+  # Con red privada (plan 15, A7): entorno interno en la VNet. Private Link de Front Door exige workload profiles; el de
+  # consumo no tiene cargo fijo.
+  infrastructure_subnet_id       = local.privado ? azurerm_subnet.cae[0].id : null
+  internal_load_balancer_enabled = local.privado
+  workload_profiles              = local.privado ? [{ name = "Consumption", workload_profile_type = "Consumption" }] : []
 }
 
 module "api" {
