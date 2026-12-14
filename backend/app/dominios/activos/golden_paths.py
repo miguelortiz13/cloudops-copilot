@@ -24,7 +24,7 @@ from app.db.models import GoldenPathRequest as Solicitud
 from app.services import github_app
 
 MODULOS = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure"
-VERSION = "v0.4.0"
+VERSION = "v0.5.0"
 CARPETA = "infra/terraform"
 # Las que pone el módulo `naming` en todo lo que crea.
 TAGS = {"project", "environment", "owner", "repository", "costcenter", "managedby"}
@@ -41,6 +41,8 @@ CAMINOS: Dict[str, Dict[str, str]] = {
     "secretos": {"label": "Bóveda de secretos", "prefix": "kv",
                  "description": "Key Vault con RBAC, borrado suave y protección de purga. Una identidad administrada lee los secretos: "
                                 "asígnala a la app que los use. Cobra por operación: centavos al mes."},
+    "cola": {"label": "Cola de mensajes", "prefix": "sq",
+             "description": "Cola de Storage para trabajo en segundo plano: solo Entra ID (Storage Queue Data Contributor), sin claves."},
     "servicio": {"label": "Servicio (Container App)", "prefix": "ca",
                  "description": "Container App en el entorno del proyecto, con una imagen de ejemplo que el proyecto reemplaza. "
                                 "Escala a cero (sin uso no cobra) y tiene su identidad administrada."},
@@ -69,6 +71,10 @@ NIVELES: Dict[str, Dict[str, Dict[str, Any]]] = {
         "L": {"label": "L · Otra región", "usd_gb": 0.045, "puntos": ["Zonas y copia en otra región (GZRS)", "Papelera de 30 días", "Versionado de archivos"],
               "args": [("replication_type", '"GZRS"'), ("blob_soft_delete_days", "30"), ("versioning_enabled", "true")]},
     },
+    "cola": {
+        "S": {"label": "Estándar", "usd": 0.05, "puntos": ["Storage LRS con una cola", "Solo Entra ID", "Cobra por operación: centavos"],
+              "args": [("replication_type", '"LRS"'), ("blob_soft_delete_days", "0")]},
+    },
     "secretos": {
         "S": {"label": "Estándar", "usd": 0.05, "puntos": ["RBAC, sin claves", "Protección de purga", "Cobra por operación: centavos"], "args": []},
     },
@@ -86,8 +92,9 @@ NIVELES_POR_ENTORNO = {"dev": ("S", "M"), "lab": ("S", "M"), "qa": ("S", "M", "L
 MOTIVO_MINIMO_L = 40  # caracteres: un nivel L se justifica
 MAX_USD_SOLICITUD = 200.0
 # Conectar un recurso a un servicio: el rol que recibe su identidad (solo estos se aceptan en el PR, ver revisar_codigo).
-ROL_DE_CONEXION = {"almacenamiento": "Storage Blob Data Contributor", "secretos": "Key Vault Secrets User"}
-ROLES_PERMITIDOS = {"Storage Blob Data Contributor", "Storage Blob Data Reader", "Key Vault Secrets User"}
+ROL_DE_CONEXION = {"almacenamiento": "Storage Blob Data Contributor", "secretos": "Key Vault Secrets User", "cola": "Storage Queue Data Contributor"}
+ROLES_PERMITIDOS = {"Storage Blob Data Contributor", "Storage Blob Data Reader", "Key Vault Secrets User", "Storage Queue Data Contributor"}
+CONEXION = re.compile(r"(stack:)?[a-z][a-z0-9]{2,9}")
 REFERENCIA = re.compile(r"module\.[a-z0-9_]+\.principal_id")
 
 
@@ -130,6 +137,10 @@ def _valido(nombre: str, p: Dict[str, Any]) -> bool:
         and (p.get("environment") or "prod") in ("dev", "qa", "prod", "lab")
         and all(re.fullmatch(r"[a-z0-9]{3,30}", str(x)) for x in (p.get("location", ""), p.get("sql_location") or p.get("location", "")))
         and isinstance(p.get("private", False), bool)
+        # Adopción (fase 9.4): el grupo de recursos y las identidades que el proyecto ya tiene, y su presupuesto mensual.
+        and re.fullmatch(r"module\.[a-z0-9_]+\.name", str(p.get("resource_group") or "module.rg.name")) is not None
+        and all(REFERENCIA.fullmatch(str(x)) for x in (p.get("identities") or []))
+        and isinstance(p.get("budget_usd", 0), (int, float))
         and re.fullmatch(r"((module\.[a-z0-9_]+)|(data\.azurerm_container_app_environment\.[a-z0-9_]+))\.id",
                          str(p.get("container_app_environment") or "module.x.id")) is not None)
 
@@ -151,8 +162,22 @@ def niveles_de(p: Dict[str, Any]) -> tuple:
 
 
 def de_solicitud(f) -> Dict[str, Any]:
-    """Lo generado para una solicitud guardada: siempre con su nivel y su conexión."""
-    return generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by, f.tier or "S", f.connection)
+    """
+    Lo generado para una solicitud guardada, con `modo` (crear, cambiar o borrar el archivo). Un cambio y una baja
+    trabajan sobre el archivo del stack y conservan su número en la tag StackRequest.
+    """
+    from app.dominios.activos import stacks
+
+    kind = f.kind or "complemento"
+    if kind == "complemento":
+        return {**generar(f.path, f.project, f.name, f.size_gb, f.id, f.requested_by, f.tier or "S", f.connection), "modo": "crear"}
+    if kind == "baja":
+        return {"file": stacks.archivo(f.name), "code": None, "modo": "borrar", "guardrails": [], "ok": True, "cost_usd": 0.0}
+    if kind in ("stack", "cambio"):
+        numero = f.parent_id if kind == "cambio" else f.id
+        g = stacks.generar(f.path, f.project, f.name, json.loads(f.manifest), numero, f.requested_by)
+        return {**g, "modo": "cambiar" if kind == "cambio" else "crear"}
+    return {"file": f.file_path, "code": None, "modo": None}  # especial: el archivo que el equipo vinculó
 
 
 def puede_pedir(usuario, proyecto: str) -> bool:
@@ -162,6 +187,8 @@ def puede_pedir(usuario, proyecto: str) -> bool:
 
 
 def opciones(usuario) -> Dict[str, Any]:
+    from app.dominios.activos import stacks
+
     return {
         "configured": any(cliente(p["repo"]).configurado() for p in proyectos().values()),
         "paths": [{"id": k, "label": c["label"], "description": c["description"]} for k, c in CAMINOS.items()],
@@ -171,6 +198,8 @@ def opciones(usuario) -> Dict[str, Any]:
         "sizes_gb": list(TAMANOS_GB),
         "tiers": {c: {k: {x: v[x] for x in ("label", "usd", "usd_gb", "puntos") if x in v} for k, v in n.items()} for c, n in NIVELES.items()},
         "policy": {"auto_max_usd": MAX_USD, "max_usd": MAX_USD_SOLICITUD, "l_reason_min": MOTIVO_MINIMO_L, "max_open": MAX_EN_CURSO},
+        "stacks": {"types": [{"id": k, "label": t["label"], "description": t["description"]} for k, t in stacks.TIPOS.items()],
+                   "cost": stacks.COSTO, "budget": stacks.PRESUPUESTO, "max_ephemeral_days": stacks.MAX_EFIMERO_DIAS},
     }
 
 
@@ -184,19 +213,29 @@ def _modulo(nombre: str, fuente: str, grupos: List[List[tuple]]) -> str:
 
 
 def conectables(proyecto: str) -> List[str]:
-    """Servicios del proyecto creados por este camino (PR abierto o fusionado): su identidad es module.ca_<nombre>_identity."""
+    """
+    A qué se conecta un complemento: servicios de este camino (`<nombre>`), stacks (`stack:<nombre>`, fase 9.4) con PR
+    abierto, fusionado o activo, y las identidades que el proyecto ya tenía (adopción, `module.x.principal_id`).
+    """
+    adoptadas = list((proyectos().get(proyecto) or {}).get("identities") or [])
     if not db.is_configured():
-        return []
+        return adoptadas
     with db.session_scope() as s:
-        return sorted({f.name for f in s.scalars(select(Solicitud).where(
-            Solicitud.project == proyecto, Solicitud.path == "servicio", Solicitud.status.in_(("abierto", "fusionado"))))})
+        filas = s.scalars(select(Solicitud).where(Solicitud.project == proyecto, Solicitud.status.in_(("abierto", "fusionado", "activo"))))
+        nombres = {f.name if f.kind in (None, "complemento") else f"stack:{f.name}" for f in filas
+                   if f.path == "servicio" or f.kind == "stack"}
+    return sorted(nombres) + adoptadas
 
 
 def _principal(conexion: Optional[str]) -> Optional[str]:
     """La identidad que recibe el acceso: un servicio de este camino o una referencia ya en el repo (module.x.principal_id)."""
     if not conexion:
         return None
-    return conexion if REFERENCIA.fullmatch(conexion) else f"module.ca_{conexion}_identity.principal_id"
+    if REFERENCIA.fullmatch(conexion):
+        return conexion
+    if conexion.startswith("stack:"):
+        return f"module.stack_{conexion[6:]}.identity_principal_id"
+    return f"module.ca_{conexion}_identity.principal_id"
 
 
 def _codigo_de_uso(camino: str, mod: str, nombre: str) -> Dict[str, Any]:
@@ -215,6 +254,14 @@ def _codigo_de_uso(camino: str, mod: str, nombre: str) -> Dict[str, Any]:
                     "Node": "import { DefaultAzureCredential } from '@azure/identity';\nimport { BlobServiceClient } from '@azure/storage-blob';\n"
                             "const blobs = new BlobServiceClient(process.env.BLOB_ENDPOINT, new DefaultAzureCredential()).getContainerClient(process.env.CONTENEDOR);",
                     ".NET": "var blobs = new BlobServiceClient(new Uri(blobEndpoint), new DefaultAzureCredential()).GetBlobContainerClient(contenedor);"}}
+    if camino == "cola":
+        return {"salidas": [f"{mod}_queue_endpoint"], "variables": {"QUEUE_ENDPOINT": f"output {mod}_queue_endpoint", "COLA": nombre},
+                "ejemplos": {
+                    "Python": "from azure.identity import DefaultAzureCredential\nfrom azure.storage.queue import QueueClient\n"
+                              "cola = QueueClient(QUEUE_ENDPOINT, COLA, credential=DefaultAzureCredential())\ncola.send_message('hola')",
+                    "Node": "import { QueueClient } from '@azure/storage-queue';\n"
+                            "const cola = new QueueClient(`${process.env.QUEUE_ENDPOINT}${process.env.COLA}`, new DefaultAzureCredential());",
+                    ".NET": "var cola = new QueueClient(new Uri($\"{queueEndpoint}{cola}\"), new DefaultAzureCredential());"}}
     if camino == "secretos":
         return {"salidas": [f"{mod}_uri"], "variables": {"KEY_VAULT_URI": f"output {mod}_uri"},
                 "ejemplos": {
@@ -244,15 +291,16 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         raise PedidoInvalido("Ese proyecto no tiene un entorno de Container Apps configurado.")
     if nivel not in NIVELES[camino]:
         raise PedidoInvalido(f"Ese nivel no existe para {CAMINOS[camino]['label']}: {', '.join(NIVELES[camino])}.")
-    if conexion and (camino == "servicio" or not (REFERENCIA.fullmatch(conexion) or re.fullmatch(r"[a-z][a-z0-9]{2,9}", conexion))):
-        raise PedidoInvalido("La conexión es el nombre de un servicio del proyecto o una referencia module.<identidad>.principal_id.")
+    if conexion and (camino == "servicio" or not (REFERENCIA.fullmatch(conexion) or CONEXION.fullmatch(conexion))):
+        raise PedidoInvalido("La conexión es un servicio del proyecto, stack:<nombre> o una referencia module.<identidad>.principal_id.")
     niv = NIVELES[camino][nivel]
     prefijo = CAMINOS[camino]["prefix"]
     mod = f"{prefijo}_{nombre}"
     region = p["sql_location"] if camino == "base-de-datos" else p["location"]
     correo = solicitante if p["private"] and re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", solicitante) else None
     principal = _principal(conexion)
-    quien = f"el servicio {conexion}" if conexion and not REFERENCIA.fullmatch(conexion) else "la identidad indicada"
+    quien = (f"el stack {conexion[6:]}" if conexion and conexion.startswith("stack:") else f"el servicio {conexion}"
+             if conexion and not REFERENCIA.fullmatch(conexion) else "la identidad indicada")
     partes = [
         f"# Solicitud {numero or '(sin número)'} de CloudOps Copilot: {CAMINOS[camino]['label']}, nivel {nivel}. Desde aquí es código del proyecto.\n",
         _modulo(f"{mod}_naming", "naming", [[
@@ -263,7 +311,9 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
             ("owner", f'"{correo}"' if correo else "var.owner"), ("repository", f'"{p["repo"]}"')]]),
     ]
     recursos = []
-    comun = [("resource_group_name", "module.rg.name"), ("location", f'"{region}"'), ("tags", f"module.{mod}_naming.tags")]
+    # En un stack, el complemento va a su grupo de recursos; si no, al del proyecto (module.rg o el adoptado).
+    rg = f"module.stack_{conexion[6:]}.resource_group_name" if conexion and conexion.startswith("stack:") else p.get("resource_group") or "module.rg.name"
+    comun = [("resource_group_name", rg), ("location", f'"{region}"'), ("tags", f"module.{mod}_naming.tags")]
     if camino == "base-de-datos":
         if principal is None:
             partes.append("# Entra a la base sin contraseña: asígnala a la app que la use.\n" + _modulo(f"{mod}_identity", "user-assigned-identity", [[
@@ -303,7 +353,7 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
                 ("name", f'"${{module.{mod}_naming.names.user_assigned_identity}}-ca"'), *comun]]),
             "# La imagen es de ejemplo: el pipeline del proyecto publica la suya.\n"
             + _modulo(mod, "container-app", [[
-                ("name", f"module.{mod}_naming.names.container_app"), ("resource_group_name", "module.rg.name"),
+                ("name", f"module.{mod}_naming.names.container_app"), ("resource_group_name", rg),
                 ("container_app_environment_id", p["container_app_environment"]),
                 ("identity_ids", f"[module.{mod}_identity.id]"), ("tags", f"module.{mod}_naming.tags")], niv["args"]]).removesuffix("}\n")
             + "\n  ingress = {\n    target_port = 80\n  }\n}\n",
@@ -311,6 +361,17 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         ]
         recursos += [{"tipo": "Identidad administrada", "detalle": "La del servicio: otros pedidos del proyecto se le conectan"},
                      {"tipo": "Container App", "detalle": f"Nivel {niv['label']}: {', '.join(niv['puntos'])}; HTTPS en el puerto 80"}]
+    elif camino == "cola":
+        partes.append(_modulo(mod, "storage-account", [[("name", f"module.{mod}_naming.names.storage_account"), *comun,
+                                                         ("queues", f'["{nombre}"]')], niv["args"]]))
+        if principal:
+            partes.append(f'resource "azurerm_role_assignment" "{mod}_datos" {{\n  scope                = module.{mod}.id\n'
+                          f'  role_definition_name = "{ROL_DE_CONEXION[camino]}"\n  principal_id         = {principal}\n}}\n')
+        partes.append(f'output "{mod}_queue_endpoint" {{\n  description = "Extremo de colas de {nombre}."\n'
+                      f"  value       = module.{mod}.queue_endpoint\n}}\n")
+        recursos += [{"tipo": "Cuenta de storage", "detalle": "LRS, solo Entra ID, TLS 1.2"}, {"tipo": "Cola", "detalle": nombre}]
+        if principal:
+            recursos.append({"tipo": "Acceso", "detalle": f"{quien} envía y lee mensajes ({ROL_DE_CONEXION[camino]})"})
     else:
         partes.append(_modulo(mod, "storage-account", [[("name", f"module.{mod}_naming.names.storage_account"), *comun,
                                                          ("containers", f'["{nombre}"]')], niv["args"]]))
@@ -333,14 +394,14 @@ def generar(camino: str, proyecto: str, nombre: str, gb: Optional[int], numero: 
         {"label": "Sin claves ni acceso anónimo", "ok": True, "detail": "Solo Entra ID y TLS 1.2"},
         {"label": "Costo", "ok": costo <= MAX_USD_SOLICITUD, "detail": f"≈ {costo:.2f} USD al mes (tope por solicitud {MAX_USD_SOLICITUD:.0f})"},
     ]
-    permitidos = niveles_de(p) if camino != "secretos" else ("S",)
+    permitidos = niveles_de(p) if camino not in ("secretos", "cola") else ("S",)
     guardrails.append({"label": f"Nivel permitido en {p['environment']}", "ok": nivel in permitidos,
                        "detail": f"{nivel}: {niv['label']}" if nivel in permitidos else f"En {p['environment']} se piden {', '.join(permitidos)}"})
     if conexion and not REFERENCIA.fullmatch(conexion):
         existe = conexion in conectables(proyecto)
         guardrails.append({"label": "Conexión", "ok": existe,
-                           "detail": f"El servicio {conexion} existe en {proyecto}" if existe
-                           else f"No hay un servicio {conexion} pedido en {proyecto} (PR abierto o fusionado)"})
+                           "detail": f"{conexion} existe en {proyecto}" if existe
+                           else f"No hay un servicio o stack {conexion} pedido en {proyecto} (PR abierto, fusionado o activo)"})
     if camino == "servicio":
         largo = len(f"ca-{proyecto}-{p['environment']}-{REGION.get(region, region)}-{nombre}")
         guardrails.append({"label": "Nombre de la Container App", "ok": largo <= 32, "detail": f"{largo} de 32 caracteres"})
@@ -356,22 +417,34 @@ def _publica(f: Solicitud) -> Dict[str, Any]:
             "updated_at": f.updated_at.isoformat() if f.updated_at else None, "repo": f.repo, "pr_number": f.pr_number,
             "pr_url": f.pr_url, "cost_usd": f.cost_usd, "error": f.error, "check_ok": f.check_ok, "check_detail": f.check_detail,
             "decided_by": f.decided_by, "auto_approved": bool(f.auto_approved),
-            "tier": f.tier or ("S" if f.path in CAMINOS else None), "connection": f.connection}
+            "tier": f.tier or ("S" if f.path in CAMINOS else None), "connection": f.connection,
+            "manifest": json.loads(f.manifest) if f.manifest else None, "parent_id": f.parent_id,
+            "expires_on": f.expires_on.isoformat() if f.expires_on else None, "file_path": f.file_path,
+            "verified_at": _utc(f.verified_at).isoformat() if f.verified_at else None, "real_cost_usd": f.real_cost_usd}
+
+
+TITULO = {"complemento": "feat(infra): {etiqueta}", "stack": "feat(infra): stack {path} {name}",
+          "cambio": "chore(infra): cambio en el stack {name}", "baja": "chore(infra): baja del stack {name}"}
 
 
 def abrir(id_: int) -> Dict[str, Any]:
-    """Abre el PR de una solicitud aprobada (fase 9.1: el flujo lo llama al aprobar). Un fallo de GitHub queda en ella."""
+    """
+    Abre el PR de una solicitud aprobada (complemento, stack, cambio o baja): agrega, reemplaza o quita su archivo.
+    Un fallo de GitHub o Azure DevOps queda en la solicitud.
+    """
     with db.session_scope() as s:
         fila = s.get(Solicitud, id_)
-        camino, proyecto, nombre = fila.path, fila.project, fila.name
+        kind, proyecto, nombre, path = fila.kind or "complemento", fila.project, fila.name, fila.path
         g = de_solicitud(fila)
         fila.status, fila.error, fila.updated_at = "creando", None, datetime.now(timezone.utc)
     p = proyectos()[proyecto]
+    etiqueta = f"{CAMINOS[path]['label']} {nombre}" if kind == "complemento" else nombre
+    prefijo = CAMINOS[path]["prefix"] if kind == "complemento" else kind
     try:
-        titulo = f"feat(infra): {CAMINOS[camino]['label']} {nombre}"
         numero, url, sha = cliente(p["repo"]).abrir_pr(
-            p["repo"], p["base"], f"{p['branch_prefix']}golden-path-{id_}-{CAMINOS[camino]['prefix']}-{nombre}", g["file"], g["code"],
-            titulo, _cuerpo(id_, camino, g), exige_privado=p["private"])
+            p["repo"], p["base"], f"{p['branch_prefix']}golden-path-{id_}-{prefijo}-{nombre}", g["file"], g["code"] or "",
+            TITULO[kind].format(etiqueta=etiqueta, path=path, name=nombre), _cuerpo(id_, kind, path, g), exige_privado=p["private"],
+            modo=g["modo"])
         cambios: Dict[str, Any] = {"status": "abierto", "pr_number": numero, "pr_url": url}
         # El código es el generado: el check sale verde; si alguien lo edita, `actualizar` lo revisa de nuevo.
         if sha and _publicar_check(p["repo"], sha, True, "Código generado por la plataforma: cumple los guardrails"):
@@ -387,10 +460,14 @@ def abrir(id_: int) -> Dict[str, Any]:
         return _publica(fila)
 
 
-def _cuerpo(id_: int, camino: str, g: Dict[str, Any]) -> str:
+def _cuerpo(id_: int, kind: str, path: str, g: Dict[str, Any]) -> str:
+    if kind == "baja":
+        return (f"Solicitud {id_} de CloudOps Copilot: baja de un stack. Al fusionar, el pipeline de este repositorio destruye "
+                "sus recursos. Quién la pidió y por qué está en *Activos → Pedir infraestructura*.")
+    que = CAMINOS[path]["description"] if kind == "complemento" else f"Stack {path}, tier {g['manifest']['tier']}."
     filas = "\n".join(f"| {x['label']} | {x['detail']} |" for x in g["guardrails"])
-    return (f"Solicitud {id_} de CloudOps Copilot: {CAMINOS[camino]['label']}. Quién la pidió y por qué está en "
-            f"*Activos → Pedir infraestructura*.\n\n{CAMINOS[camino]['description']}\n\n| Guardrail | Resultado |\n|---|---|\n{filas}\n\n"
+    return (f"Solicitud {id_} de CloudOps Copilot ({kind}). Quién la pidió y por qué está en *Activos → Pedir infraestructura*."
+            f"\n\n{que}\n\n| Guardrail | Resultado |\n|---|---|\n{filas}\n\n"
             "El plan lo calcula el pipeline de este repositorio. La plataforma no fusiona ni aplica: lo hace quien revisa.")
 
 
@@ -433,15 +510,25 @@ def revisar_codigo(codigo: str, p: Dict[str, Any]) -> List[str]:
     return problemas
 
 
-def evaluar(f: Solicitud, codigo: Optional[str]) -> Tuple[bool, str]:
+def evaluar(f: Solicitud, codigo: Optional[str], hoy=None) -> Tuple[bool, str]:
     """El resultado del check para el archivo como quedó en la cabeza del PR."""
     p = proyectos().get(f.project)
     if p is None:
         return False, "El proyecto ya no tiene golden paths"
+    kind = f.kind or "complemento"
+    if kind == "especial":  # fase 9.6: fuera de catálogo, vale mientras la excepción esté vigente
+        hoy = hoy or datetime.now(timezone.utc).date()
+        if f.expires_on and hoy <= f.expires_on:
+            return True, f"Fuera de catálogo: excepción #{f.id} vigente hasta {f.expires_on.isoformat()}"
+        return False, f"Fuera de catálogo: la excepción #{f.id} venció" + (f" el {f.expires_on.isoformat()}" if f.expires_on else "")
+    if kind == "baja":
+        return (True, "Baja generada por la plataforma") if codigo is None else (False, "La baja tiene que quitar el archivo del stack")
     if codigo is None:
         return False, "Se borró el archivo del golden path"
     if codigo == de_solicitud(f)["code"]:
         return True, "Código generado por la plataforma: cumple los guardrails"
+    if kind in ("stack", "cambio"):
+        return False, "Los valores del stack salen del manifiesto aprobado: pide un cambio en el panel en vez de editarlo"
     problemas = revisar_codigo(codigo, p)
     return (False, "No cumple: " + "; ".join(problemas)) if problemas else (True, "Editado y cumple los guardrails")
 
@@ -460,7 +547,7 @@ def actualizar(ahora: Optional[datetime] = None) -> None:
         with db.session_scope() as s:
             f = s.get(Solicitud, id_)
             s.expunge(f)
-        archivo = de_solicitud(f)["file"] if f.project in proyectos() else ""
+        archivo = (de_solicitud(f)["file"] if f.project in proyectos() else "") or ""
         if not cliente(f.repo).configurado():
             continue
         try:

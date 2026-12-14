@@ -8,8 +8,25 @@
 | Almacenamiento de archivos | Storage con un contenedor privado, solo Entra ID, TLS 1.2 | ≈ 0,02 USD por GB al mes |
 | Bóveda de secretos | Key Vault con RBAC y protección de purga; una identidad administrada con *Key Vault Secrets User* | Centavos (por operación) |
 | Servicio (Container App) | Container App en el entorno del proyecto, imagen de ejemplo, escala a cero, con su identidad | 0 USD en reposo |
+| Cola de mensajes | Storage con una cola, solo Entra ID; la identidad conectada recibe *Storage Queue Data Contributor* | Centavos (por operación) |
 
-El **servicio** solo se ofrece en proyectos con `container_app_environment` (referencia HCL a su entorno, p. ej. `module.cae.id`). **Cola** y **ambiente efímero** no están: `terraform-modules-iac` no tiene módulo de colas (Service Bus o colas de Storage) y el ambiente por rama necesita su propio ciclo de vida; se proponen en ese repositorio.
+El **servicio** solo se ofrece en proyectos con `container_app_environment` (referencia HCL a su entorno, p. ej. `module.cae.id`). El **ambiente efímero** es un stack con vencimiento (abajo).
+
+## Stacks: un servicio completo (fase 9.2 a 9.6)
+
+*Servicio completo* pide en una sola solicitud todo lo que un servicio necesita, con los módulos `stack-web-api`, `stack-worker` y `stack-web-completa` de `terraform-modules-iac` ([`stacks.py`](../../backend/app/dominios/activos/stacks.py)).
+
+- **Manifiesto** (el contrato): `tier` (S, M o L según el entorno), `apps` (1 a 5 Container Apps), `sql`, `storage` (`containers`, `queues`), `jobs` (nombre y cron) y, en dev o lab con tier S, `expires_on` (hasta 14 días). Se rechaza cualquier campo desconocido. El PR crea `infra/terraform/stack_<nombre>.tf` con una sola llamada al módulo.
+- **Vista previa** (`POST /api/activos/golden-paths/vista-stack`): recursos, costo estimado por tier, guardrails, quién aprueba y el Terraform; en un cambio, además el *diff* del manifiesto y el delta de costo.
+- **Aprobación:** dev, tier S y dentro del tope se aprueba sola; lo demás lo revisa un administrador. El tier L exige un motivo largo. Con `budget_usd` en el proyecto, lo estimado de sus stacks vivos no puede superarlo.
+- **Cambio** (`kind: cambio`, sobre un stack fusionado o activo): reemplaza el archivo; editarlo a mano deja el check en rojo (*pide un cambio en el panel*). Al fusionarse, el manifiesto del stack se actualiza.
+- **Baja** (`kind: baja`): la revisa un administrador; el PR borra el archivo y el pipeline del proyecto destruye. Al fusionarse, el stack queda *retirado* y sale del catálogo de servicios.
+- **Verificación** (paso `stacks` del recolector): los recursos llevan la tag `StackRequest` con el número de la solicitud. Con recursos, el stack pasa a *activo* y se registra en el catálogo de servicios (producto = proyecto); sin ellos a las 48 h del merge, *incompleto* (con aviso). A los 30 días de activo se guarda el costo real para compararlo con el estimado.
+- **Ambiente efímero:** al vencer, la política pide y aprueba su baja y abre el PR.
+
+**Adopción (9.4):** un complemento puede conectarse a `stack:<nombre>` (usa su identidad y va a su grupo de recursos). En la configuración del proyecto, `resource_group` (p. ej. `module.rg_existente.name`) e `identities` (referencias `module.x.principal_id`) permiten pedir sobre lo que el proyecto ya tenía.
+
+**Especiales como excepción (9.6):** al aprobar una especial, el administrador fija hasta cuándo vale (90 días por defecto). El equipo escribe su Terraform y **vincula el PR** (número y archivo); el check `cloudops/guardrails` lo marca *fuera de catálogo* mientras la excepción esté vigente y en rojo al vencer.
 
 ## Flujo de aprobación (fase 9.1)
 
@@ -58,7 +75,7 @@ Son opciones de los módulos de `terraform-modules-iac` v0.4.0 con precios de li
 | Tags obligatorias, región del proyecto, módulos en versión fija, sin claves ni acceso anónimo, largo del nombre de la Container App | Revisión | Control en rojo |
 | Aprobación automática solo en `dev`, nivel S y hasta USD 5, o si lo pide un administrador | Revisión ("se aprueba sola" o "la revisa plataforma") | Va a revisión del administrador |
 
-Al conectar un recurso a un servicio, el PR incluye la asignación del rol de datos para la identidad del servicio (Storage Blob Data Contributor o Key Vault Secrets User; en la base, la identidad del servicio queda como administrador de Entra). El check del PR acepta solo esas asignaciones (`Storage Blob Data Contributor`, `Storage Blob Data Reader`, `Key Vault Secrets User`) y ningún otro `resource`.
+Al conectar un recurso a un servicio, el PR incluye la asignación del rol de datos para la identidad del servicio (Storage Blob Data Contributor, Storage Queue Data Contributor o Key Vault Secrets User; en la base, la identidad del servicio queda como administrador de Entra). El check del PR acepta solo esas asignaciones (`Storage Blob Data Contributor`, `Storage Blob Data Reader`, `Storage Queue Data Contributor`, `Key Vault Secrets User`) y ningún otro `resource`.
 
 ## Cómo funciona
 
