@@ -35,7 +35,11 @@ module "secrets_kv" {
   role_assignments = {
     apps = { principal_id = module.api_identity.principal_id, role_definition_name = "Key Vault Secrets User" }
     # Quien aplica Terraform escribe los valores.
-    terraform = { principal_id = data.azurerm_client_config.current.object_id, role_definition_name = "Key Vault Secrets Officer" }
+    terraform = {
+      principal_id         = data.azurerm_client_config.current.object_id
+      role_definition_name = "Key Vault Secrets Officer"
+      principal_type       = var.terraform_principal_type
+    }
   }
 }
 
