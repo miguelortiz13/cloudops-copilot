@@ -4,6 +4,24 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Añadido en diciembre de 2026
+- **Página de inicio de sesión** con Entra ID y **cerrar sesión** en la tarjeta de usuario; nombre, organización y lema configurables (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE` como variables del repositorio).
+- **Pronóstico de costos con estacionalidad semanal**: el resto del mes se proyecta con el promedio de cada día de la semana de las últimas 4 semanas.
+- **Despliegue privado** (plan 15, A7): `private_network = true` deja SQL, storage y Azure OpenAI solo por endpoint privado, el entorno de Container Apps interno y Front Door Premium con WAF como única entrada; entornos `dev`, `qa` y `prod` con su estado. Aceptado en un qa efímero el 14-dic-2026 (módulos `terraform-modules-iac` v0.6.0 y v0.6.1). `db-bootstrap.sh` abre la base privada solo mientras corre.
+- **Azure OpenAI** como segundo proveedor del modelo (`LLM_PROVIDER=azure-openai`), sin claves, con la identidad administrada.
+- **Key Vault**: webhooks, clave del modelo y llave de la GitHub App se leen por referencia.
+- **Adaptación empresarial** (plan 15, A0–A6): costos desde exportaciones FOCUS (`COST_EXPORT_URL`), Defender for Cloud y Azure Policy como hallazgos, Azure Monitor como fuente de incidentes, pool de la base acotado, Azure Repos como destino de los PRs (en pausa) y la [consulta al tenant corporativo](docs/plan/15-consulta-tenant-corporativo.md).
+- **Solicitudes de infraestructura** (plan 14): stacks completos con niveles, vista previa de costo, aprobación por cupo, cambios, bajas, efímeros, adopción y verificación diaria (paso `stacks`); probado con un stack real de punta a punta.
+- **Acceso por área y self-service** (plan 13): perfiles por área y alcance por equipo en panel, chat y MCP; "ver como"; acceso temporal; revisión trimestral de accesos; catálogo de servicios y scorecards; golden paths por PR con el check `cloudops/guardrails`; canales de avisos por área.
+- Migraciones `0010` a `0019`.
+
+### Añadido en noviembre de 2026
+- **Dominios** (plan 10): el panel en Inicio, Activos, Costos, Riesgo, Operación y Plataforma, con ficha única de recurso y *Plataforma → Ajustes* con historial.
+- **Plataforma de IA** (plan 11): evals semanales, trazas OpenTelemetry, guardas contra prompt injection, servidor MCP con tokens, MCP como cliente y base de conocimiento con búsqueda híbrida.
+- **Cerrar el ciclo** (plan 12): incidentes con gestión, silencios, tormentas, post-mortem y SLO; alertas de costo gestionables, ahorro realizado, excepciones de control, tablero de valor, "Qué cambió" y "Mis pendientes", historia de incidencias de Kubernetes, drift de Terraform y chequeos HTTP.
+- Migraciones `0005` a `0009`.
+
+
 ### Cambiado
 - `azure_agent.py` se divide (1.346 → 399 líneas) sin cambiar su comportamiento: `contexto.py` (datos y presupuesto del contexto), `prompts.py` (instrucciones de cada agente, verificadas idénticas), `estadisticas.py` (KPIs en vivo, búsqueda y costo de un grupo) y el motor de reglas general en `rule_answers.py`. La clase conserva sus métodos como delegados. Se elimina el autotest `__main__`, que estaba roto.
 - Los endpoints reciben sus servicios por `Depends` con tipos (`app/core/deps.py`) en lugar de la tupla posicional `get_services()[n]`; el contenedor es un dataclass con nombres.

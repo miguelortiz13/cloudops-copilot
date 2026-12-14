@@ -64,6 +64,8 @@ make dev
 | API | http://localhost:8000 |
 | Documentación interactiva (Swagger) | http://localhost:8000/docs |
 
+En local no hay inicio de sesión (`AUTH_ENABLED=false`, todo el mundo es administrador). Para ver la página de inicio de sesión, define en `frontend/.env.local` las tres variables de Entra ID (`VITE_AZURE_AD_CLIENT_ID`, `VITE_AZURE_AD_TENANT_ID`, `VITE_API_SCOPE`); el nombre y los textos salen de `VITE_APP_NAME`, `VITE_ORG_NAME` y `VITE_LOGIN_TAGLINE` ([configuración](configuration.md#frontend-tiempo-de-compilación)).
+
 ### Con Docker
 
 ```bash

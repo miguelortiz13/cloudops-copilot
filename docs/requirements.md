@@ -20,6 +20,16 @@ Qué debe hacer la plataforma y bajo qué condiciones. El estado de cada requeri
 | RF-12 | Presupuesto mensual por nube con aviso al 80 %, al 100 % y por pronóstico | Hecho |
 | RF-13 | Reporte ejecutivo mensual en PDF, descargable desde el panel y enviado solo | Hecho |
 | RF-14 | Clústeres de Kubernetes (AKS, EKS o fuera de la nube) con un agente de solo lectura: flota con fin de soporte, salud, incidencias, logs, avisos, chat SRE, inventario y hallazgos mapeados a CIS Kubernetes | Hecho en parte: falta la historia de incidencias |
+| RF-15 | Incidentes desde Alertmanager, Azure Monitor y chequeos HTTP, con diagnóstico de IA, gestión, silencios, post-mortem y SLO | Hecho |
+| RF-16 | Perfiles por área y alcance por equipo en el panel, el chat y MCP; "ver como", acceso temporal y revisión trimestral de accesos | Hecho (probado con usuarios sintéticos el 14-dic-2026) |
+| RF-17 | Catálogo de servicios con dueño y scorecards; productos y microservicios por etiquetas | Hecho |
+| RF-18 | Pedir infraestructura: golden paths y stacks por PR con guardrails, vista previa de costo, aprobación por cupo, cambios, bajas, efímeros y verificación | Hecho (stack real de punta a punta el 14-dic-2026) |
+| RF-19 | Avisos por área además del canal general | Hecho |
+| RF-20 | Alertas de costo gestionables, ahorro realizado y pronóstico con estacionalidad semanal | Hecho |
+| RF-21 | Excepciones de control con justificación y vencimiento | Hecho |
+| RF-22 | Servidor MCP de solo lectura con tokens con perfil | Hecho |
+| RF-23 | Página de inicio de sesión con Entra ID y cierre de sesión en el panel, con nombre y textos configurables | Hecho |
+| RF-24 | Despliegue privado para una empresa (endpoints privados, Front Door con WAF, entornos dev/qa/prod) | Hecho en qa; falta el tenant corporativo |
 
 ## No funcionales
 
@@ -27,7 +37,7 @@ Qué debe hacer la plataforma y bajo qué condiciones. El estado de cada requeri
 |---|---|
 | Seguridad | La identidad de la plataforma solo lee: rol Reader en Azure y un rol de lectura en AWS asumido por federación OIDC. Ninguna llave de AWS guardada ([ADR 0001](adr/0001-identidad-de-solo-lectura.md)) |
 | Seguridad | El API exige un token de Entra ID en el despliegue; solo los usuarios asignados obtienen token |
-| Seguridad | El webhook de avisos es una credencial: va como secreto de Container Apps y nunca aparece en logs ni errores (solo el host) |
+| Seguridad | Los webhooks de avisos y las claves son credenciales: viven en Key Vault, las apps los leen por referencia y nunca aparecen en logs ni errores (solo el host) |
 | Privacidad | El repositorio es público: nunca IDs reales de cuentas o suscripciones, ARNs, `*.tfvars`, `backend.hcl`, estados ni capturas sin anonimizar. gitleaks corre en la CI |
 | Costo | La plataforma cuesta menos de USD 5 al mes; la base de datos queda dentro del cupo gratuito ([consumo medido](plan/05-infraestructura.md#consumo-medido-octubre-de-2026)) |
 | Disponibilidad | API disponible el 99 % del mes; el job diario termina bien en al menos el 95 % de las ejecuciones |

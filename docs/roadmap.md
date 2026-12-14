@@ -2,20 +2,18 @@
 
 > Registro de lo que falta. Las fases, sus criterios de salida y lo ya hecho están en la **[hoja de ruta](plan/07-hoja-de-ruta.md)**; el análisis completo, en el [plan de evolución](plan/README.md).
 
-Estado al 7 de noviembre de 2026: las fases 0 y 1 están cerradas (sus criterios por tiempo se cumplieron), la fase 2 (AWS) está implementada con tres piezas que esperan recursos en AWS, y la fase 3 avanzó con los avisos, el reporte mensual, el módulo de Kubernetes y los agentes de IA con diagnóstico y gestión de incidentes.
+Estado al 14 de diciembre de 2026: las fases 0 a 3 están cerradas salvo el correo y el PR de remediación; los planes 10 a 14 (dominios, plataforma de IA, cierre del ciclo, acceso por área y self-service, solicitudes de infraestructura) están hechos y probados de punta a punta; el plan 15 (adaptación a una empresa solo Azure) tiene A0–A7 hechas y la variante privada aceptada en un qa efímero. Lo que falta depende sobre todo del tenant corporativo.
 
 ```mermaid
 flowchart LR
-    F0[Fase 0 · Cierre y CD<br/><b>Cerrada</b>] --> F1[Fase 1 · Fundamentos<br/><b>Cerrada</b><br/>criterios por tiempo]
-    F1 --> F2[Fase 2 · AWS<br/><b>Implementada</b><br/>3 piezas bloqueadas]
-    F2 --> F3[Fase 3 · Valor<br/><b>En curso</b><br/>avisos, reporte PDF, Kubernetes,<br/>incidentes con IA]
-    F3 --> F4[Fase 4 · Producto<br/><b>Sin empezar</b>]
+    F0[Fases 0-1<br/><b>Cerradas</b>] --> F2[Fase 2 · AWS<br/><b>Implementada</b><br/>piezas que esperan recursos]
+    F2 --> F3[Fase 3 · Valor<br/><b>Hecha</b><br/>falta correo y PR de remediación]
+    F3 --> P10[Planes 10-14<br/><b>Hechos</b><br/>dominios, IA, áreas,<br/>golden paths y stacks]
+    P10 --> P15[Plan 15 · Empresa Azure<br/><b>A0-A7 hechas</b><br/>tenant y piloto pendientes]
     classDef hecho fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef parcial fill:#fef3c7,stroke:#d97706,color:#78350f
-    classDef curso fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    class F0,F1 hecho
-    class F2 parcial
-    class F3 curso
+    class F0,F3,P10 hecho
+    class F2,P15 parcial
 ```
 
 ## Criterios que se cumplen con el tiempo
@@ -38,35 +36,31 @@ No avanzan hasta que exista un recurso o se tome una decisión fuera del código
 | StackSet de cuentas miembro de AWS | Una cuenta miembro en la organización de AWS (hoy solo existe la de gestión). La organización y sus SCP se gobiernan fuera de este proyecto |
 | Leer estados de Terraform guardados en S3 | Un bucket de estados de Terraform en AWS |
 | Probar el agente en EKS | Un clúster EKS (el agente es el mismo para cualquier clúster) |
-| PR de remediación automático | Una GitHub App con permiso para abrir PRs en los repositorios de IaC |
 
-## Fase 3: lo que falta
-
-Tres criterios de salida ya se cumplen: una anomalía sembrada genera aviso, el reporte mensual se envía solo y la evaluación del agente supera el 90 %. Falta el PR de remediación, que está bloqueado. Orden sugerido: de arriba abajo.
+## Lo que falta
 
 | Tarea | Qué entrega | Estado |
 |---|---|---|
-| Motor de eventos: correo y enrutamiento | Avisos por correo y por canal según severidad o cuenta (hoy un solo webhook) | En parte |
-| PR de remediación con bloque `import` | Un hallazgo genera un PR que pasa `terraform plan` sin cambios (criterio de salida) | Bloqueado (GitHub App) |
-| Pronóstico con estacionalidad | Hoy anomalías de 14 días y pronóstico lineal; falta estacionalidad semanal y mensual | En parte |
-| Seguimiento del ahorro realizado | Registrar recomendaciones aplicadas y el ahorro medido después | Sin empezar |
-| Cumplimiento por control con excepciones | Excepciones aprobadas por control, con vencimiento | Sin empezar |
-| Diagnóstico de incidentes con IA | Hecho con Alertmanager y a pedido desde una incidencia de Kubernetes ([incidentes](modules/incidents.md)): evaluación 6/6 con ruido, `cambios_recientes` (despliegues de Kubernetes), gestión (estados, responsable, notas, línea de tiempo), silencios, tormentas, ajustes y post-mortem. Falta, de la etapa B del [plan](plan/09-agentes-ia.md): chequeo HTTP y Azure Monitor como fuentes; métricas, salud del recurso y despliegues de la nube como herramientas; cola y job si el diagnóstico en el API se pierde | En parte |
-| Kubernetes: historia de incidencias | Lo que falta del [plan del módulo](plan/08-kubernetes.md) (parte 2): incidencias con hora de inicio y fin y su duración. Las partes 1, 3, 4 y 5 están hechas, más incidencias accionables (abrir incidente, silenciar) y ajustes por clúster | En parte |
+| Tenant corporativo (plan 15, A7 real) | La variante privada desplegada en el tenant de la empresa | **Pendiente**: primero el informe de la [consulta al tenant](plan/15-consulta-tenant-corporativo.md) |
+| Decisiones abiertas del plan 15 | Facturación, Kubernetes, red y volumen ([plan 15](plan/15-adaptacion-azure-empresarial.md#decisiones)) | Se responden con la consulta; repositorios: **GitHub** (decidido) |
+| Piloto (plan 15, A8) | Un mes de uso con un producto, dos áreas y dos equipos | Se valida después del tenant |
+| Proveedor de Azure DevOps (plan 15, A6) | PRs y checks en Azure DevOps | Construido; **en pausa** por decisión (los repos están en GitHub) |
+| Avisos por correo | Un canal más del motor de avisos | Sin empezar (el enrutamiento por área está hecho) |
+| PR de remediación con bloque `import` | Un hallazgo genera un PR que pasa `terraform plan` sin cambios | Sin empezar; ya no está bloqueado: la GitHub App existe (golden paths) |
+| Estacionalidad mensual del pronóstico | Hoy semanal | Sin empezar |
+| Diagnóstico de incidentes: lo que resta de la etapa B | Métricas, salud del recurso y despliegues de la nube como herramientas; cola y job si el diagnóstico en el API se pierde | En parte (chequeos HTTP y Azure Monitor ya son fuentes) |
 | Bot de Teams con credencial federada | Volver a aprovisionar el bot sin secreto de cliente | Sin empezar |
-| Resumen semanal con IA | Cada lunes al canal: costos contra la semana anterior, hallazgos, incidentes y precisión del diagnóstico, recursos nuevos fuera de Terraform y salud del job ([avisos](modules/notifications-reports.md#resumen-semanal)) | Hecho |
-| "Qué cambió" y "Mis pendientes" | Bloques del resumen con los cambios desde la última visita y lo asignado al usuario (los incidentes ya tienen responsable) | Sin empezar |
+| Inventario de clústeres EKS | Probar el agente en EKS | Espera un clúster EKS |
 
-## Plan de mejoras (noviembre de 2026)
+## Hecho desde noviembre
 
-Salió de lo que mostró el laboratorio en la primera semana de incidentes reales.
-
-| Bloque | Qué | Estado |
-|---|---|---|
-| 1. Incidentes fiables | Tormentas, foto vieja, post-mortem, precisión medida; más control: ciclo de vida, silencios y ajustes; en Kubernetes, incidencias accionables y ajustes por clúster | Hecho (#118, #119). Falta repetirlo en el laboratorio ([ejercicio 5](labs/incidentes.md)) |
-| 2. Fiabilidad y mantenimiento | Roadmap al día y ejercicio de tormenta (hechos), runbooks en `docs/runbooks/`, cola y job para el diagnóstico solo si se pierde alguno | En curso |
-| 3. Valor diario | Resumen semanal con IA (hecho), "Qué cambió" y "Mis pendientes", seguimiento del ahorro, correo y enrutamiento | En curso |
-| 4. Plataforma de IA | Evals continuos, trazas, guardas contra injection, servidor MCP y RAG ([plan 11](plan/11-plataforma-ia.md)) | Planificado (fase 5) |
+| Fecha | Entrega |
+|---|---|
+| 14-dic-2026 | Pronóstico de costos con estacionalidad semanal; página de inicio de sesión con Entra ID y botón de cerrar sesión; variante privada aceptada en qa (módulos v0.6.1, `db-bootstrap.sh` con base privada); canales de avisos por área cargados; prueba de perfiles con usuarios sintéticos; stack real pedido, aplicado y dado de baja desde el panel |
+| 14-dic-2026 | Key Vault para las credenciales; autorización por endpoint; recursos MCP y MCP cliente; stacks desde el panel (cola, adopción, ciclo de vida) |
+| 12/13-dic-2026 | Plan 15 A0–A7 (código); la base se migra antes de desplegar el API; asistente de solicitudes con niveles y conexión |
+| 1/2-dic-2026 | Plan 13: perfiles por área y equipo, "ver como", catálogo de servicios y scorecards, golden paths por PR con guardrails, acceso temporal, revisión trimestral de accesos, avisos por área. Plan 14: flujo de solicitudes con aprobación (9.1) |
+| noviembre | Planes 10 a 12: dominios, ficha única, alertas de costo gestionables, ahorro realizado, excepciones de control, plataforma de IA (evals, trazas, guardas, MCP, base de conocimiento), SLO, tablero de valor, "Qué cambió" y "Mis pendientes", historia de incidencias de Kubernetes, drift de Terraform |
 
 ## Integraciones futuras
 
@@ -77,21 +71,20 @@ Cada integración mantiene la regla de solo lectura: la plataforma propone y una
 | Google Cloud (GCP) | Tercer proveedor: inventario, costos (export de facturación a BigQuery), hallazgos | Un `GcpProvider` más en la [capa de proveedores](adr/0006-abstraccion-de-proveedores.md), federado con Workload Identity, sin llaves | Centavos |
 | Correo | Avisos para quien no usa Discord, Slack o Teams | Un canal más en el motor de eventos | USD 0 con un plan gratuito |
 | Jira, Azure Boards o GitHub Issues | Convertir hallazgos en tickets con dueño y vencimiento | Acción desde la bandeja de hallazgos; el ticket enlaza de vuelta | USD 0 |
-| GitHub App | PRs de remediación con bloque `import` | Credencial de la App en el job; un PR por hallazgo | USD 0 |
-| Defender for Cloud y Security Hub | Sumar sus hallazgos a la bandeja sin competir con ellos | Recolector que lee sus resultados, si están activos | Lo que cueste activarlos en cada nube |
+| GitHub App | PRs de remediación con bloque `import` | **La App ya existe** (abre los PRs de las solicitudes); falta el PR por hallazgo | USD 0 |
+| Defender for Cloud y Security Hub | Sumar sus hallazgos a la bandeja sin competir con ellos | **Hecho para Defender y Azure Policy** (`findings_external_sources`, plan 15 A4); falta Security Hub | Lo que cueste activarlos en cada nube |
 | Azure Policy y SCP | Políticas como código: estado actual y generación de la política preventiva | Lectura del estado de cumplimiento; genera código para revisar | USD 0 |
-| Segundo modelo de lenguaje | Alternativa a Gemini (Azure OpenAI o Claude) | Otra implementación de la interfaz `app/llm` | Según uso |
-| API pública | Que otros sistemas consulten la plataforma | Tokens de servicio con rol | USD 0 |
+| Segundo modelo de lenguaje | Alternativa a Gemini | **Hecho con Azure OpenAI** (`openai`, sin claves); Claude sería otra implementación de `app/llm` | Según uso |
+| API pública | Que otros sistemas consulten la plataforma | **Hecho como servidor MCP** con tokens con perfil | USD 0 |
 
-### Resto de la fase 4
+### Fase 4: candidatos
 
 1. Costo unitario y reparto del gasto compartido.
-2. Drift de recursos gestionados por Terraform.
-3. Exposición por rutas (combinaciones de hallazgos).
-4. Agente ligero dentro de clústeres privados.
-5. Alcance por equipo (multiinquilino interno).
-6. Ambiente `prod` separado con aprobación manual (hoy solo existe `dev`).
-7. Empaquetado como Helm chart para AKS.
+2. Exposición por rutas (combinaciones de hallazgos).
+3. Agente ligero dentro de clústeres privados.
+4. Empaquetado como Helm chart para AKS.
+
+Hechos de la lista original: drift de Terraform, alcance por equipo, ambientes separados (variante privada con `dev`/`qa`/`prod`) y acceso de otros sistemas por MCP con tokens con perfil.
 
 **Fuera de alcance a propósito:** remediación automática, reemplazar un CSPM o un SIEM y orquestar despliegues de aplicaciones.
 
@@ -100,8 +93,8 @@ Cada integración mantiene la regla de solo lectura: la plataforma propone y una
 - [ ] Las pruebas que mezclan fechas fijas con la fecha real se rompen solas con el paso del tiempo (pasó el 1-nov y el 7-nov): buscar las que quedan y fijarlas.
 - [ ] Revisar por qué el panel cuenta 8 recursos de AWS en Terraform cuando los estados tienen 9 ARNs.
 - [ ] Revisar por qué solo 3 de 9 creaciones de CloudTrail se asocian a un recurso.
-- [ ] Crear `docs/runbooks/` con los runbooks del [plan](plan/06-seguridad-calidad-operacion.md#runbooks).
-- [ ] Decidir si se despliegan Key Vault (clave de Gemini como referencia de secreto) y Application Insights con tope diario.
+- [x] Crear `docs/runbooks/` con los runbooks del [plan](plan/06-seguridad-calidad-operacion.md#runbooks) (9 runbooks en `backend/conocimiento/runbooks`).
+- [x] Key Vault desplegado: las credenciales van por referencia (14-dic-2026). Logs en Log Analytics con tope diario.
 - [ ] Convertir moneda en presupuestos y reporte (hoy se suma todo como USD; marcado `shortcut` en el código).
 - [ ] Retirar los `from x import *` de los routers.
 - [ ] Propagar `forceRefresh` en el camino KQL de `/api/inventory/resources` (hoy se ignora; marcado con `TODO`).

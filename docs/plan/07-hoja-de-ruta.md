@@ -100,7 +100,7 @@ gantt
 
 | Entregable | Módulo |
 |---|---|
-| Motor de eventos y notificaciones (Teams, Slack, correo) con deduplicación | Integraciones · **En curso** (20-oct-2026): paso `notify` del job con `finding.opened` (alta y crítica), `collector.failed`, `cost.anomaly` (media de 14 días + 3σ o el doble, desde 0,50 USD) y `budget.threshold` (80 %, 100 % y pronóstico) a un webhook de Discord, Slack o Teams, sin repetir avisos; `resource.unmanaged_created` (28-oct-2026): recursos creados a mano fuera de Terraform, con quién los creó. Faltan correo y enrutamiento por severidad o cuenta |
+| Motor de eventos y notificaciones (Teams, Slack, correo) con deduplicación | Integraciones · **Hecho salvo el correo** (14-dic-2026: un canal por área además del general, plan 13 8.5): paso `notify` del job con `finding.opened` (alta y crítica), `collector.failed`, `cost.anomaly` (media de 14 días + 3σ o el doble, desde 0,50 USD) y `budget.threshold` (80 %, 100 % y pronóstico) a un webhook de Discord, Slack o Teams, sin repetir avisos; `resource.unmanaged_created` (28-oct-2026): recursos creados a mano fuera de Terraform, con quién los creó. Falta el correo |
 | PR de remediación con bloque `import` (GitHub App) | IaC / Hallazgos |
 | Anomalías estadísticas y pronóstico con estacionalidad | Costos · **Hecho** (14-dic-2026): anomalía diaria por cuenta (14 días, 3σ o 2×) y pronóstico del mes con estacionalidad semanal (promedio por día de la semana en las últimas 4 semanas) |
 | Seguimiento del ahorro realizado | Costos |
@@ -125,12 +125,12 @@ Se prioriza según el uso real. Candidatos, en orden sugerido:
 1. **GCP** como tercer proveedor.
 2. **Políticas como código**: estado de Azure Policy, SCP y políticas de tags; generación de la política preventiva.
 3. **Costo unitario** y reparto del gasto compartido.
-4. **Drift** de recursos gestionados por Terraform.
+4. ~~**Drift** de recursos gestionados por Terraform~~ (hecho: *Activos → Drift de Terraform*).
 5. Integración con tickets (Jira, Azure Boards, GitHub Issues).
 6. Exposición por rutas (combinaciones de hallazgos).
 7. Agente ligero dentro de clústeres privados.
-8. Alcance por equipo (multiinquilino interno).
-9. API pública con tokens de servicio.
+8. ~~Alcance por equipo~~ (hecho: plan 13).
+9. ~~API pública con tokens de servicio~~ (hecho como servidor MCP con tokens con perfil).
 
 ---
 

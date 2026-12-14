@@ -6,18 +6,22 @@ La plataforma vive en un grupo de recursos de Azure y observa Azure y AWS sin pe
 
 ```mermaid
 flowchart LR
-    U[Usuarios<br/>Entra ID] --> SWA
+    U[Usuarios<br/>Entra ID · perfil por área o equipo] --> SWA
     TEAMS[Microsoft Teams] --> BOT[Azure Bot Service<br/>opcional]
+    MCPC[Clientes MCP<br/>Claude, IDE] -->|token con perfil| API
     GH[GitHub Actions<br/>OIDC · imagen en GHCR] -.despliega.-> RG
 
     subgraph RG[Grupo de recursos de la plataforma · infra/terraform]
       SWA[Static Web App<br/>panel React]
       subgraph CAE[Container Apps Environment]
-        API[API FastAPI<br/>0-1 réplicas]
-        JOB[Job diario<br/>12 pasos]
+        API[API FastAPI<br/>+ servidor MCP]
+        JOB[Job diario<br/>18 pasos]
+        INVJ[Job de inventario<br/>opcional, por hora]
+        K8W[Job k8s-watch<br/>cada 10 min]
       end
       SQL[(Azure SQL<br/>oferta gratuita)]
       FS[(File Share<br/>vistas y cachés)]
+      KV[(Key Vault<br/>secretos por referencia)]
     end
 
     SWA -->|REST + token| API
@@ -25,6 +29,7 @@ flowchart LR
     API --> FS
     API -. bajo demanda .-> SQL
     JOB --> SQL & FS
+    KV -.-> API & JOB & K8W
 
     subgraph AZ[Azure observado · Reader]
       ARG[(Resource Graph)]
@@ -37,22 +42,27 @@ flowchart LR
       ATH[(Export FOCUS en S3 + Athena)]
       CT[(CloudTrail)]
     end
+    K8S[Clústeres con el agente<br/>de solo lectura] -->|foto| FS
 
     JOB --> ARG & CM & ACT & TFS
     JOB --> RE & ATH & CT
     API --> ARG & CM
-    API --> GEM[Google Gemini]
-    JOB --> WH[Webhook de avisos<br/>Discord · Slack · Teams]
+    API --> LLM[Gemini o Azure OpenAI]
+    API -->|GitHub App: PR + check| REPOS[Repos de los proyectos]
+    JOB & K8W --> WH[Avisos: canal general<br/>y un canal por área]
 ```
 
 | Componente | Tecnología | Responsabilidad |
 |---|---|---|
-| Panel | React 19, TypeScript, Vite, MSAL | Vistas de inventario, costos, seguridad, IaC, cumplimiento, reportes, administración y chat |
-| API | FastAPI, Python 3.13 | Endpoints REST, autenticación y roles, vistas desde caché, consultas en vivo |
-| Job diario | Container Apps Job, misma imagen que el API | Recolectores, vistas precalculadas, reporte mensual y avisos ([flujo](flows.md#job-diario-de-recolección)) |
+| Panel | React 19, TypeScript, Vite, MSAL | Seis dominios (Inicio, Activos, Costos, Riesgo, Operación, Plataforma), página de inicio de sesión con Entra ID, cerrar sesión, "ver como" y chat |
+| API | FastAPI, Python 3.13 | Endpoints REST por dominio, autenticación, roles y perfiles (`core/acceso.py`), vistas desde caché, consultas en vivo y servidor MCP (`/mcp`) |
+| Job diario | Container Apps Job, misma imagen que el API | Recolectores, drift, base de conocimiento, verificación de stacks, vistas precalculadas, reportes y avisos ([flujo](flows.md#job-diario-de-recolección)) |
+| Job k8s-watch | Container Apps Job cada 10 minutos | Incidencias de los clústeres (avisos e historia) y chequeos de URLs para los SLO |
+| Secretos | Key Vault (RBAC) | Webhooks, claves del modelo y de la GitHub App: las apps los leen por referencia con su identidad, no quedan en Terraform ni en el entorno |
+| Solicitudes | GitHub App | Golden paths y stacks: cada solicitud aprobada abre un PR en el repo del proyecto y publica el check `cloudops/guardrails` ([golden paths](modules/golden-paths.md)) |
 | Base de datos | Azure SQL serverless, SQLAlchemy, Alembic | Modelo canónico multinube ([modelo de datos](data-model.md)) |
 | Proveedores | Azure SDK y REST; boto3 con credenciales federadas | Una implementación por nube detrás del mismo contrato ([ADR 0006](adr/0006-abstraccion-de-proveedores.md)) |
-| Agentes | Gemini + motor de reglas | Respuestas en lenguaje natural sobre el contexto del tenant |
+| Agentes | Gemini o Azure OpenAI (`LLM_PROVIDER`) + motor de reglas | Chat con herramientas, base de conocimiento con vectores, diagnóstico de incidentes y cupo por usuario |
 | Pipeline | Scripts Python + bash | Exportación semanal del inventario a un Excel maestro con snapshots |
 | Infraestructura | Terraform (azurerm, azuread, aws) | Container Apps, Static Web App, Azure SQL, identidades, Entra ID, almacenamiento y el módulo `aws-onboarding` |
 
@@ -67,13 +77,17 @@ app/routers/*          ← traducen HTTP ↔ servicios; sin lógica de dominio
 app/providers/base.py  ← contrato por capacidad y modelo canónico (ADR 0006)
 app/providers/azure/*  ← AzureClient (credenciales, Resource Graph) y AzureProvider (el contrato sobre Azure)
 app/providers/aws/*    ← AwsProvider: Resource Explorer, Athena (FOCUS) y CloudTrail con credenciales federadas
-app/collectors/*       ← pasos del job diario (inventario, costos, hallazgos, KPIs, reporte, avisos)
+app/core/acceso.py     ← perfiles por área y equipo: qué dominios y capacidades ve cada uno y el alcance de datos
+app/core/avisos.py     ← motor de avisos: canal general y canales por área según el dominio del aviso
+app/dominios/*         ← API y lógica por dominio: inicio, activos (catálogo, drift, solicitudes y stacks), costos, riesgo y plataforma (accesos, revisión, MCP)
+app/ai/*               ← agente con herramientas, base de conocimiento, guardas, diagnóstico de incidentes y cliente MCP
+app/collectors/*       ← pasos del job diario (inventario, costos, hallazgos, KPIs, stacks, reporte, avisos) y k8s-watch
 app/db/*               ← modelo canónico (SQLAlchemy) y conexión a Azure SQL
 app/readmodel/*        ← vistas del panel desde la base, precalculadas por el job
 app/reports/*          ← reporte ejecutivo mensual en PDF
 app/services/*         ← lógica de dominio
 app/agents/*           ← agente conversacional y generador de IaC
-app/llm/*              ← interfaz de modelos de lenguaje (Gemini con google-genai) y límite por usuario
+app/llm/*              ← interfaz de modelos de lenguaje (Gemini con google-genai o Azure OpenAI con identidad administrada) y límite por usuario
 app/schemas/*          ← contratos Pydantic
 ```
 
@@ -171,6 +185,30 @@ Cost Management limita la tasa con dureza (`429`). La precarga va en segundo pla
 ## Persistencia
 
 La historia vive en Azure SQL (inventario, costos, hallazgos con su ciclo de vida, clasificación, KPIs, ejecuciones del job y auditoría). El File Share (`DATA_DIR`) guarda las vistas precalculadas, la caché de costos en vivo, el Excel del pipeline y la sesión de Teams. Detalle en [modelo de datos](data-model.md).
+
+## Despliegue privado (plan 15)
+
+Con `private_network = true` el mismo Terraform despliega la variante corporativa ([`privado.tf`](../infra/terraform/privado.tf), [entornos](../infra/terraform/environments/README.md)):
+
+```mermaid
+flowchart LR
+    U[Usuarios] --> FD[Front Door Premium + WAF<br/>única entrada]
+    FD -->|Private Link| CAE
+    subgraph VNET[VNet de la plataforma]
+      subgraph CAE[Entorno de Container Apps interno]
+        PANEL[Panel nginx] 
+        API[API]
+        JOBS[Jobs]
+      end
+      PE[Endpoints privados]
+    end
+    API & JOBS --> PE
+    PE --> SQL[(Azure SQL)] & ST[(Storage)] & AOAI[Azure OpenAI]
+```
+
+- `/api` y `/mcp` van al API; el resto, al panel en contenedor (el Static Web App no se crea).
+- Base, storage y Azure OpenAI sin acceso público; `scripts/db-bootstrap.sh` enciende el de la base solo mientras corre.
+- Aceptado el 14-dic-2026 con un qa efímero en el laboratorio (desplegado, probado y destruido); el tenant corporativo queda pendiente.
 
 ## Decisiones de diseño
 

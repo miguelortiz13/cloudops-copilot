@@ -4,7 +4,7 @@ Código: [`ai/`](../../backend/app/ai) (motor con herramientas), [`agents/azure_
 
 ## Motor con herramientas (chat del panel)
 
-Con un modelo que admite herramientas (Gemini), el chat del panel responde con el motor de agentes ([`app/ai`](../../backend/app/ai), [plan 09](../plan/09-agentes-ia.md)): el modelo pide los datos que necesita, recibe el resultado y sigue hasta responder. Ya no depende de un contexto precargado.
+Con un modelo que admite herramientas (Gemini o Azure OpenAI), el chat del panel responde con el motor de agentes ([`app/ai`](../../backend/app/ai), [plan 09](../plan/09-agentes-ia.md)): el modelo pide los datos que necesita, recibe el resultado y sigue hasta responder. Ya no depende de un contexto precargado.
 
 | Herramienta | Qué devuelve | Cita |
 |---|---|---|
@@ -75,7 +75,8 @@ Los agentes no conocen el SDK del proveedor: piden texto a [`app/llm`](../../bac
 
 | Variable | Por defecto | Qué hace |
 |---|---|---|
-| `LLM_PROVIDER` | `gemini` | `gemini` o `none` (solo motor de reglas) |
+| `LLM_PROVIDER` | `gemini` | `gemini`, `azure-openai` o `none` (solo motor de reglas) |
+| `AZURE_OPENAI_*` | vacío | Endpoint y despliegues de chat y embeddings; sin clave, con la identidad administrada. Terraform los pone con `openai = { location = ... }` y el despliegue privado los deja solo por endpoint privado (probado en qa el 14-dic-2026: el chat respondió con herramientas) |
 | `GEMINI_API_KEY` | vacía | Sin clave, se usa el motor de reglas |
 | `GEMINI_MODEL` | `gemini-3.5-flash` | Modelo de Gemini |
 | `LLM_TIMEOUT_SECONDS` | `60` | Tiempo máximo por llamada |
