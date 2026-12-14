@@ -77,7 +77,7 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | 8.1 "Ver como": un administrador mira el panel como un área o equipo, en solo lectura y auditado | Hecho |
 | 8.1 Prueba con usuarios sintéticos | Pendiente |
 | 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
-| 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Construido; falta crear la GitHub App y probar el primer PR |
+| 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Hecho: GitHub App `cloudops-golden-paths` conectada; probado de punta a punta el 14-dic-2026 en el repositorio de prueba (stack `web-api` pedido, aplicado, verificado *activo*, dado de baja y *retirado*) |
 | 8.3 Más caminos: bóveda de secretos y servicio (Container App), y guardrails como check del PR (`cloudops/guardrails`) | Hecho |
 | 8.3 Cola (complemento con Storage Queue y rol de datos) y ambiente efímero (stack en dev o lab, tier S, que vence en hasta 14 días y recibe su baja sola) | Hecho |
 | 8.4 Acceso temporal: un área o equipo por horas, con aprobación de otro administrador y vencimiento solo ([detalle](../security.md#acceso-por-área-y-por-equipo)) | Hecho |
