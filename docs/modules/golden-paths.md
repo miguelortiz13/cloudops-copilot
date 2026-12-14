@@ -99,7 +99,7 @@ Una GitHub App y no un token personal: permisos mínimos, solo los repositorios 
 
 ## Conectar Azure DevOps (plan 15 · A6)
 
-Un proyecto cuyo `repo` en `golden_paths` es `org/proyecto/repositorio` recibe sus PR en **Azure Repos** ([`azure_devops.py`](../../backend/app/services/azure_devops.py)), con el mismo flujo, la misma revisión y el mismo check. No hace falta un PAT: se usa la **identidad administrada del API**.
+**En pausa (14-dic-2026)**: los repositorios de la empresa están en GitHub; lo que sigue queda construido pero no se prueba ni se amplía por ahora. Un proyecto cuyo `repo` en `golden_paths` es `org/proyecto/repositorio` recibe sus PR en **Azure Repos** ([`azure_devops.py`](../../backend/app/services/azure_devops.py)), con el mismo flujo, la misma revisión y el mismo check. No hace falta un PAT: se usa la **identidad administrada del API**.
 
 1. En la organización de Azure DevOps: *Organization settings → Users → Add users*, la identidad del API (`terraform output identity_principal_id`), nivel de acceso **Basic**.
 2. En el repositorio: *Contribute*, *Create branch* y *Contribute to pull requests* para esa identidad (o un grupo que la contenga).

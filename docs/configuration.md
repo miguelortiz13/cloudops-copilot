@@ -44,6 +44,13 @@ Sin Service Principal, el agente usa `DefaultAzureCredential`: la **identidad ad
 |---|---|---|
 | `GEMINI_API_KEY` | vacío | Sin clave, el chat y el generador de IaC usan el motor de reglas local |
 | `GEMINI_MODEL` | `gemini-3.5-flash` | Modelo usado por el chat, el agente SRE y el generador de IaC |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Vectores de la base de conocimiento |
+| `LLM_PROVIDER` | `gemini` | `gemini`, `azure-openai` o `none` (solo motor de reglas). En Terraform, `openai = { location = ... }` lo pasa a `azure-openai` |
+| `AZURE_OPENAI_ENDPOINT` / `AZURE_OPENAI_DEPLOYMENT` / `AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT` | vacío | Cuenta y despliegues de chat y embeddings; sin clave, con la identidad administrada (los pone Terraform) |
+| `LLM_TIMEOUT_SECONDS` | `60` | Espera máxima por llamada al modelo |
+| `LLM_MAX_REQUESTS_PER_HOUR` / `LLM_MAX_REQUESTS_PER_DAY` | `30` / `150` | Cupo por usuario (0 = sin límite); valor inicial de *Plataforma → Ajustes* |
+| `MCP_MAX_POR_HORA` | `300` | Llamadas por hora por token MCP |
+| `MCP_SERVIDORES` | vacío | JSON con servidores MCP externos que el agente puede usar como cliente, con su lista de herramientas permitidas. En Terraform, `mcp_servers` |
 
 ## Autenticación
 
@@ -52,10 +59,13 @@ Sin Service Principal, el agente usa `DefaultAzureCredential`: la **identidad ad
 | `AUTH_ENABLED` | `false` | Exige bearer token de Entra ID en todas las rutas salvo `/`, `/api/inventory/health` y `/api/teams/webhook` |
 | `AZURE_AD_TENANT_ID` | — | Tenant emisor de los tokens |
 | `AZURE_AD_API_CLIENT_ID` | — | Audiencia: App Registration que representa al API |
+| `AUTHZ_GROUP_ADMIN` / `AUTHZ_GROUP_OPERATOR` / `AUTHZ_GROUP_READER` | vacío | Object ids de los grupos de rol (los pone Terraform) |
+| `AUTHZ_AREAS` / `AUTHZ_TEAMS` | vacío | JSON grupo → área y grupo → equipo con su alcance; con alguno definido rigen los perfiles. En Terraform, `profiles_enabled`, `area_members` y `teams` ([seguridad](security.md#acceso-por-área-y-por-equipo)) |
 | `BOT_AUTH_ENABLED` | `true` | Valida el JWT de Bot Framework en el webhook de Teams |
 | `MICROSOFT_APP_ID` | `AZURE_CLIENT_ID` | App Id del bot (audiencia esperada) |
 | `TEAMS_WEBHOOK_URL` | vacío | Webhook entrante opcional para el reporte semanal |
 | `MONTHLY_BUDGETS_USD` | vacío | Presupuesto mensual por nube para los avisos (`azure=5,aws=5`): al 80 % y al 100 % del gasto del mes, y si el pronóstico lo supera. En Terraform, `monthly_budgets_usd` |
+| `NOTIFY_AREA_WEBHOOKS` | vacío | JSON área → webhook (`soporte`, `seguridad`, `cumplimiento`, `finops`, `plataforma`, `direccion`): cada área recibe además lo de sus dominios. Credencial: en Terraform, `TF_VAR_notify_area_webhooks`, guardado en Key Vault |
 | `NOTIFY_WEBHOOK_URL` | vacío | Webhook de Discord, Slack o Teams (Workflows) para los avisos del job: hallazgos altos o críticos nuevos, recolectores con dos fallas seguidas, costos y el reporte ejecutivo mensual (el día 4; en Discord, con el PDF adjunto). En Terraform, `TF_VAR_notify_webhook_url` |
 
 ## Costos (Cost Management)
@@ -102,12 +112,47 @@ Sin Service Principal, el agente usa `DefaultAzureCredential`: la **identidad ad
 | `TFSTATE_MAX_IDS_KQL` | `2000` | Máximo de ids embebidos en una consulta KQL |
 | `IAC_STATE_KEY_PREFIX` | `platform/azure` | Prefijo de la llave del estado en el HCL generado |
 
+## Base de datos
+
+| Variable | Defecto | Descripción |
+|---|---|---|
+| `DB_SERVER` / `DB_NAME` | vacío | Azure SQL con Entra ID (identidad administrada o sesión de `az login`). Sin base, la plataforma responde en vivo |
+| `DATABASE_URL` | vacío | Alternativa para desarrollo y pruebas (por ejemplo `sqlite:///...`) |
+| `DB_POOL_SIZE` / `DB_POOL_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS` | `10` / `20` / `10` | Pool del API: esperar poco y responder 503 en lugar de colgar el hilo |
+| `DB_RESUME_TIMEOUT_SECONDS` | `90` | Espera a que una base pausada se reanude |
+| `COLLECTOR_HOUR_UTC` | `6` | Hora del job diario; una vista precalculada vale hasta que termina la siguiente recolección |
+
+## Fuentes corporativas (plan 15)
+
+| Variable | Defecto | Descripción |
+|---|---|---|
+| `COST_EXPORT_URL` | vacío | Costos desde exportaciones FOCUS en un storage (`https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>`). Vacío = Cost Management por suscripción. En Terraform, `cost_export_url` |
+| `HALLAZGOS_EXTERNOS` | vacío | `defender`, `policy` o ambas: sus resultados entran como hallazgos sin duplicar. En Terraform, `findings_external_sources` |
+
+## Solicitudes de infraestructura
+
+| Variable | Descripción |
+|---|---|
+| `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` | GitHub App que abre los PRs y publica el check `cloudops/guardrails`. La llave es credencial: `TF_VAR_github_app_private_key`, guardada en Key Vault |
+| `GOLDEN_PATHS` | JSON proyecto → repo, entorno, región, privacidad y adopción (grupo de recursos, identidades, presupuesto). En Terraform, `golden_paths` ([golden paths](modules/golden-paths.md)) |
+
+## AWS
+
+| Variable | Descripción |
+|---|---|
+| `AWS_ROLE_ARN` / `AWS_ENTRA_AUDIENCE` | Rol de lectura que asume la identidad por OIDC y la audiencia del token de Entra ID (los pone Terraform con `aws_account_id`) |
+| `AWS_INVENTORY_VIEW_ARN` | Vista de Resource Explorer para el inventario |
+| `AWS_COST_DATABASE` / `AWS_COST_TABLE` / `AWS_COST_WORKGROUP` | Export FOCUS en Athena |
+| `AWS_MEMBER_ROLE_NAME` | Rol en las cuentas miembro (StackSet), si existe |
+
 ## Inventario y servidor
 
 | Variable | Defecto | Descripción |
 |---|---|---|
 | `INVENTORY_CACHE_TTL_SECONDS` | `300` | Caché de inventario |
 | `PORT` / `HOST` | `8000` / `127.0.0.1` | Solo informativos en local; uvicorn recibe los suyos por línea de comandos |
+| `CLOUDOPS_ESCRITOR` | nombre de la réplica | Identifica a quien escribe en el File Share cuando hay varias réplicas |
+| `API_URL` | vacío | URL del API para los jobs que la llaman (chequeos de k8s-watch) |
 
 ## Kubernetes
 

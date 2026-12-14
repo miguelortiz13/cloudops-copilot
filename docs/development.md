@@ -19,8 +19,10 @@ make dev       # API con recarga en :8000, panel en :5173
 
 | Carpeta | Contiene | No contiene |
 |---|---|---|
-| `app/core` | Configuración y contenedor de servicios | Lógica de dominio |
-| `app/routers` | Traducción HTTP ↔ servicios, validación de entrada | Consultas KQL, reglas |
+| `app/core` | Configuración, contenedor de servicios, roles y perfiles (`acceso.py`: toda ruta nueva se clasifica en `REGLAS`), avisos, auditoría | Lógica de dominio |
+| `app/dominios/<dominio>` | API (`api.py`) y lógica de los dominios nuevos: inicio, activos, costos, riesgo, plataforma | Acceso directo a la nube (usa proveedores y servicios) |
+| `app/routers` | Traducción HTTP ↔ servicios de los módulos anteriores a los dominios, validación de entrada | Consultas KQL, reglas |
+| `app/ai` · `app/llm` | Agente con herramientas, conocimiento, guardas, MCP; interfaz del modelo (Gemini o Azure OpenAI) | SDKs fuera de `app/llm` |
 | `app/services` | Reglas y acceso a Azure | Objetos de FastAPI |
 | `app/agents` | Chat y generación de código | Reglas propias (las toma de `services`) |
 | `app/schemas` | Contratos Pydantic | Lógica |
@@ -114,14 +116,15 @@ Solo configuración: `MANDATORY_TAGS` en `.env` y `mandatory_tags` en Terraform.
 
 ```
 frontend/src/
-├── App.tsx                 sesión de Entra ID, layout y enrutamiento por hash por dominio (#/costos/ahorro; ver components/nav.tsx)
+├── App.tsx                 sesión de Entra ID (página de inicio si no hay sesión), layout y enrutamiento por hash por dominio (#/costos/ahorro; ver components/nav.tsx)
+├── auth.ts                 MSAL: iniciar y cerrar sesión, token del API y "ver como"
 ├── styles/tokens.css       tokens de diseño: colores, radios, sombras; modo claro y oscuro
 ├── styles/app.css          layout y componentes, escritos contra los tokens
 ├── lib/                    cliente del API con caché (useApi), tipos de los contratos, formato es-CO, markdown
 ├── state/                  contexto global: alcance de suscripciones, tema, avisos, consola de agentes
-├── components/             ui (tarjetas, KPIs, tablas, drawer, modal), charts (SVG), layout, nav
+├── components/             ui (tarjetas, KPIs, tablas, drawer, modal), charts (SVG), layout (con cerrar sesión), nav, LoginPage
 ├── test/                   datos ficticios tipados y render con contexto, para Vitest y Playwright
-└── modules/<sección>/      una página por sección: overview, inventory, finops, secops, iac, compliance, reports, admin
+└── modules/<sección>/      una página por sección (overview, assets, inventory, finops, secops, iac, compliance, incidents, kubernetes, notifications, reports, admin…)
 ```
 
 - **Sin valores sueltos de color**: todo sale de `tokens.css`. El modo oscuro redefine tokens; no hay una segunda hoja de estilos.

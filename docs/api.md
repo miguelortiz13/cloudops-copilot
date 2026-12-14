@@ -4,6 +4,8 @@ La especificación OpenAPI completa y navegable está en `/docs` (Swagger) y `/r
 
 **Autenticación:** con `AUTH_ENABLED=true`, todas las rutas exigen `Authorization: Bearer <token de Entra ID>` salvo las marcadas como públicas. Ver [security.md](security.md).
 
+**Perfiles (plan 13):** además del rol (lector, operador, administrador), cada usuario tiene un perfil de área (soporte, seguridad, cumplimiento, finops, plataforma, dirección) o de equipo. Un perfil sin acceso a un dominio recibe 403 (`Tu perfil no incluye esta sección`); un perfil de equipo ve solo sus recursos, hallazgos, incidentes y solicitudes, también por el chat y por MCP. Las reglas están en `app/core/acceso.py`.
+
 **Scope:** la mayoría de endpoints aceptan `subscriptionIds` (lista vacía = todas las suscripciones visibles, filtradas por `AZURE_ALLOWED_SUBSCRIPTIONS`).
 
 ## Inventario y gobernanza
@@ -108,7 +110,94 @@ Responden desde las vistas que deja el job ([modelo de datos](data-model.md#lect
 
 ## Incidentes
 
-Ver [incidentes](modules/incidents.md#api): `POST /api/alerts/alertmanager` (pública con su propio token), `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/stats`, las acciones de gestión (`status`, `assign`, `notes`, `rediagnose`, `postmortem`, `feedback`), los silencios (`/api/silences`) y los ajustes (`/api/settings/incidents`).
+Ver [incidentes](modules/incidents.md#api): `POST /api/alerts/alertmanager` y `POST /api/alerts/azure-monitor` (públicas con su propio token; la segunda recibe el Common Alert Schema de un action group, plan 15 A4), `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/incidents/stats`, las acciones de gestión (`status`, `assign`, `notes`, `rediagnose`, `postmortem`, `feedback`), los silencios (`/api/silences`) y los ajustes (`/api/settings/incidents`).
+
+## Inicio
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/me` | Usuario, rol, perfiles, equipos y permisos efectivos; el panel lo usa para mostrar solo lo que corresponde |
+| `GET` | `/api/inicio/pendientes` | Lo que espera a quien consulta, por urgencia y con el porqué |
+| `POST` | `/api/inicio/pendientes/priorizar` | La IA propone por dónde empezar (agrupa pendientes de la misma causa). Cuenta contra el cupo de IA |
+| `GET` | `/api/inicio/valor` | Tablero de valor: indicadores de operación por semana, ahorro realizado y evals |
+| `GET` | `/api/inicio/cambios` | Cambios recientes en la nube |
+
+## Activos
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/activos/recursos` | Recursos de todas las nubes (caché del inventario), ordenados por gasto |
+| `GET` | `/api/activos/ficha` | Ficha única de un recurso: inventario, gasto, hallazgos, clasificación, incidentes y línea de tiempo |
+| `POST` | `/api/activos/ficha/explicacion` | La IA explica el recurso (qué es, costo, riesgos). Cuenta contra el cupo |
+| `GET` | `/api/activos/drift` | Recursos borrados fuera de Terraform y tags cambiadas a mano |
+| `GET` | `/api/activos/kubernetes/{nombre}/historial` | Incidencias del clúster con inicio, fin y duración |
+| `GET` | `/api/activos/servicios` | Catálogo de servicios con su puntaje, y proyectos y namespaces sin servicio |
+| `POST` / `PUT` / `DELETE` | `/api/activos/servicios[/{slug}]` | Alta, cambio y baja de un servicio del catálogo (no toca recursos) |
+| `GET` | `/api/activos/servicios/{slug}` | Ficha del servicio: scorecard, recursos, gasto, hallazgos, incidentes y SLO |
+| `GET` | `/api/activos/productos` | Producto → servicios y microservicios descubiertos por etiquetas, con su dueño |
+
+### Pedir infraestructura (golden paths y stacks)
+
+Ver [golden paths](modules/golden-paths.md). Cada solicitud aprobada abre un PR en el repositorio del proyecto con el check `cloudops/guardrails`.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/activos/golden-paths` | Qué puede pedir quien consulta (complementos, stacks, presupuesto) y las solicitudes de su alcance con el estado del PR |
+| `GET` | `/api/activos/golden-paths/vista` | Vista previa de un complemento: recursos, costo, guardrails, cupo, aprobador y Terraform. No escribe nada |
+| `POST` | `/api/activos/golden-paths/vista-stack` | Vista previa de un stack nuevo o de un cambio: recursos, costo (y su delta), diff y si se aprueba solo |
+| `POST` | `/api/activos/golden-paths` | Registra una solicitud: `complemento`, `especial`, `stack`, `cambio` o `baja` (con `manifest` y `parent_id` según el tipo) |
+| `GET` | `/api/activos/golden-paths/{id}` | Detalle con línea de tiempo, diff, costo y acciones posibles |
+| `POST` | `/api/activos/golden-paths/{id}/aprobar` · `rechazar` · `cambios` · `reintentar` | **Aprobador.** Decide la solicitud o reintenta abrir el PR; una especial lleva fecha de vencimiento (`until`, 90 días por defecto) |
+| `POST` | `/api/activos/golden-paths/{id}/comentar` · `reenviar` · `cancelar` | Conversación, reenvío con cambios y cancelación por quien pidió |
+| `POST` | `/api/activos/golden-paths/{id}/vincular` | Vincula el PR (y el archivo) de una especial aprobada |
+
+## Riesgo
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` / `POST` | `/api/riesgo/excepciones` | Excepciones de control vigentes; crear una hasta `until` (máx. 1 año) con justificación, una por control |
+| `DELETE` | `/api/riesgo/excepciones/{id}` | Revoca una excepción |
+| `POST` | `/api/riesgo/excepciones/borrador` | La IA redacta la justificación con la evidencia del control. Cuenta contra el cupo |
+
+## Costos (gestión)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/costos/alertas` | Alertas de costo (anomalías y presupuestos) con su estado |
+| `POST` | `/api/costos/alertas/{id}` | Estado (reconocido, resuelto, descartado, reabrir), responsable y nota |
+| `POST` | `/api/costos/alertas/{id}/explicacion` | La IA explica la alerta (servicio o recurso que la causa) |
+| `POST` | `/api/costos/ahorro/aplicadas` | Marca una oportunidad de ahorro como aplicada; se verifica sola cuando el recurso desaparece |
+| `GET` | `/api/costos/ahorro/realizado` | Ahorro aplicado y verificado, y gasto mensual evitado por las bajas |
+
+## Operación
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/notifications` | Lo que publicó el motor de avisos (general y por área) en los últimos días y qué decidió |
+| `GET` | `/api/checks` | Chequeos de URLs con su última respuesta (los corre k8s-watch cada 10 minutos) |
+| `GET` | `/api/operacion/slos` | SLO por URL: disponibilidad, presupuesto de error y su quema |
+
+## Plataforma
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` / `PUT` | `/api/settings/k8s/{nombre}` | Ajustes de un clúster: namespaces ignorados, umbrales y si avisa |
+| `GET` | `/api/settings-history` | Historial de cambios de los ajustes |
+| `POST` | `/api/settings-history/{indice}/undo` | Deshace un cambio de ajustes (queda en el historial) |
+| `GET` / `POST` | `/api/accesos` | Accesos temporales por horas: los propios (un administrador ve todos) y pedir uno |
+| `POST` | `/api/accesos/{id}/aprobar` · `rechazar` · `revocar` | **Administrador.** Decide o revoca; el acceso vence solo |
+| `GET` / `POST` | `/api/accesos/revision` | Revisión trimestral de accesos con los miembros leídos de Entra ID, y su decisión |
+
+## IA y MCP
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/ia/resumen` | Llamadas, errores, tokens, costo estimado, latencia y herramientas por dominio |
+| `GET` | `/api/ia/trazas[/{id}]` | Trazas recientes y su detalle |
+| `GET` | `/api/ia/evals` · `POST /api/ia/evals/ingesta` | Corridas de evals; la semanal de GitHub Actions publica con su token de ingesta |
+| `GET` | `/api/ia/conocimiento` · `/buscar` · `POST /reindexar` | Base de conocimiento: fragmentos indexados, búsqueda de prueba y reindexado |
+| `GET` / `POST` | `/mcp` | **Servidor MCP** (solo lectura) con token propio: herramientas de inventario, costos, hallazgos, cumplimiento, incidentes y Kubernetes, acotadas al perfil del token |
+| `GET` / `POST` / `DELETE` | `/api/ia/mcp/tokens[/{id}]` | **Administrador.** Tokens MCP con perfil (`area:<x>` o `equipo:<x>`) |
 
 ## Pipeline de inventario
 

@@ -16,9 +16,13 @@
 - **¿Qué está expuesto?** Hallazgos de seguridad ordenados por severidad y por el dinero que hay detrás.
 - **¿Qué está codificado?** Cobertura real de Terraform leída de los estados, y generación de HCL para importar lo que falta.
 - **¿Qué le pasa al clúster?** Salud e incidencias de cualquier clúster de Kubernetes (AKS, EKS u on-premise) con un agente de solo lectura.
-- **¿Qué tengo que saber hoy?** Avisos en Discord, Slack o Teams y un reporte ejecutivo mensual en PDF.
+- **¿Qué tengo que saber hoy?** "Mis pendientes", avisos en Discord, Slack o Teams (un canal general y uno por área) y un reporte ejecutivo mensual en PDF.
+- **¿Qué pasó y cómo lo arreglamos?** Incidentes de Alertmanager y Azure Monitor con diagnóstico de IA, post-mortem, silencios y SLO.
+- **¿Puedo pedir infraestructura sin esperar?** Golden paths y stacks completos desde el panel: vista previa con costo, aprobación según el cupo y un PR con guardrails en el repo del proyecto.
 
-Todo con identidades de **solo lectura**: Reader en Azure y un rol de lectura en AWS asumido por federación, sin llaves guardadas: la plataforma observa y recomienda; los cambios los aprueba y aplica una persona. Se despliega en Azure por centavos al mes: Container Apps con escala a cero, un job diario, Azure SQL gratuita, Static Web App gratuita y Entra ID ([despliegue](docs/deployment.md)).
+Cada persona ve lo de su **área** (soporte, seguridad, cumplimiento, finops, plataforma, dirección) o de su **equipo**, en el panel, en el chat y por MCP.
+
+Todo con identidades de **solo lectura**: Reader en Azure y un rol de lectura en AWS asumido por federación, sin llaves guardadas: la plataforma observa y recomienda; los cambios los aprueba y aplica una persona. Se despliega en Azure por centavos al mes: Container Apps con escala a cero, un job diario, Azure SQL gratuita, Static Web App gratuita, Key Vault y Entra ID ([despliegue](docs/deployment.md)). Para una empresa hay una variante privada, con endpoints privados y Front Door con WAF como única entrada ([plan 15](docs/plan/15-adaptacion-azure-empresarial.md)).
 
 ---
 
@@ -34,22 +38,25 @@ Todo con identidades de **solo lectura**: Reader en Azure y un rol de lectura en
 
 ```mermaid
 flowchart LR
-    U[Equipo de plataforma] --> W[Panel React<br/>Static Web App]
+    U[Áreas y equipos<br/>Entra ID] --> W[Panel React<br/>Static Web App]
     T[Microsoft Teams] --> B[Azure Bot Service]
-    W -->|REST + Entra ID| A[API FastAPI<br/>Container Apps]
+    M[Clientes MCP] -->|token con perfil| A
+    W -->|REST + Entra ID| A[API FastAPI + MCP<br/>Container Apps]
     B -->|JWT Bot Framework| A
 
     subgraph Plataforma
       A --> FS[(File Share<br/>vistas precalculadas)]
       J[Job diario<br/>Container Apps Job] --> DB[(Azure SQL<br/>modelo canónico)]
       J --> FS
-      A --> G[Agentes IA<br/>Gemini + motor de reglas]
+      A --> G[Agentes IA<br/>Gemini o Azure OpenAI<br/>+ motor de reglas]
+      KV[(Key Vault)] -.secretos.-> A & J
     end
+    A -->|GitHub App: PR + check| R[Repos de los proyectos]
 
     J -->|Reader| AZ[(Azure<br/>Resource Graph · Cost Management<br/>Activity Log · estados de Terraform)]
     J -->|OIDC, solo lectura| AWS[(AWS<br/>Resource Explorer · FOCUS + Athena<br/>CloudTrail)]
     A -->|en vivo| AZ
-    J --> N[Avisos y reporte mensual<br/>Discord · Slack · Teams]
+    J --> N[Avisos y reporte mensual<br/>canal general y por área]
 ```
 
 Detalle completo en [docs/architecture.md](docs/architecture.md).
@@ -66,20 +73,25 @@ make dev                   # API en :8000, panel en :5173
 
 O con Docker: `docker compose up --build` (API en `:8000`, panel en `:8080`).
 
-Sin credenciales de Azure la plataforma arranca igual y responde en modo degradado; sin `GEMINI_API_KEY` el chat usa el motor de reglas local. Guía completa en [docs/getting-started.md](docs/getting-started.md).
+Sin credenciales de Azure la plataforma arranca igual y responde en modo degradado; sin modelo de lenguaje (`GEMINI_API_KEY` o Azure OpenAI) el chat usa el motor de reglas local. En local no hay inicio de sesión; con las variables de Entra ID el panel muestra su página de inicio de sesión. Guía completa en [docs/getting-started.md](docs/getting-started.md).
 
 ## Módulos
+
+El panel se organiza en seis dominios: **Inicio** (resumen, mis pendientes, valor), **Activos**, **Costos**, **Riesgo**, **Operación** y **Plataforma** ([plan 10](docs/plan/10-reestructuracion-por-dominios.md)).
 
 | Módulo | Qué resuelve | Documento |
 |---|---|---|
 | Inventario y gobernanza | KPIs agregados en Resource Graph, matriz de tags, Shadow IT con regla de cuatro señales, histórico diario | [inventory-governance.md](docs/modules/inventory-governance.md) |
 | Costos (FinOps) | Primero la visión global: gasto de 30 días, tendencia diaria, proyección y desgloses por servicio, grupo, suscripción, región y tag. Después, ahorro: recursos sin uso, right-sizing, reservas, presupuestos y anomalías | [finops.md](docs/modules/finops.md) |
 | SecOps | NSG, storage, Key Vault, SQL, HTTPS; exposición priorizada por severidad × gasto | [secops.md](docs/modules/secops.md) |
+| Catálogo de servicios | Servicios con dueño, runbook y chequeo; scorecards; productos y microservicios por etiquetas | [plan 13](docs/plan/13-areas-y-self-service.md) |
+| Pedir infraestructura | Golden paths (complementos) y stacks completos por PR con guardrails, aprobación por cupo, ciclo de vida y verificación | [golden-paths.md](docs/modules/golden-paths.md) |
 | Cumplimiento | Estado de los controles de CIS Azure 2.0.0 e ISO 27001:2022 con su evidencia, catálogo de reglas y clasificación ISO de activos con corrección manual auditada | [compliance.md](docs/modules/compliance.md) |
 | IaC | Cobertura real desde los estados de Terraform y generador de HCL con `import {}` | [iac.md](docs/modules/iac.md) |
-| Agentes de IA | Chat de inventario, FinOps y SecOps con contexto acotado y reglas compartidas | [ai-agents.md](docs/modules/ai-agents.md) |
+| Agentes de IA | Chat con herramientas y citas, base de conocimiento, evals, trazas, guardas, servidor MCP y cupo por usuario | [ai-agents.md](docs/modules/ai-agents.md) |
+| Incidentes | Alertmanager, Azure Monitor y chequeos HTTP; diagnóstico de IA, gestión, silencios, post-mortem y SLO | [incidents.md](docs/modules/incidents.md) |
 | Kubernetes | Clústeres de AKS, EKS o fuera de la nube con un agente de solo lectura: flota con fin de soporte, salud, incidencias, logs, avisos, chat y hallazgos CIS | [kubernetes-sre.md](docs/modules/kubernetes-sre.md) |
-| Avisos y reportes | Hallazgos críticos, recolectores caídos, anomalías de gasto y presupuestos en Discord, Slack o Teams; reporte ejecutivo mensual en PDF | [notifications-reports.md](docs/modules/notifications-reports.md) |
+| Avisos y reportes | Hallazgos críticos, recolectores caídos, anomalías de gasto y presupuestos en Discord, Slack o Teams, con un canal por área; resumen semanal y reporte ejecutivo mensual en PDF | [notifications-reports.md](docs/modules/notifications-reports.md) |
 | Teams | Bot conversacional y reportes proactivos | [teams.md](docs/integrations/teams.md) |
 
 ## Estructura del repositorio
@@ -88,7 +100,10 @@ Sin credenciales de Azure la plataforma arranca igual y responde en modo degrada
 cloudops-copilot/
 ├── backend/                  API FastAPI y job diario (misma imagen)
 │   ├── app/
-│   │   ├── core/             configuración central, contenedor de servicios, roles y auditoría
+│   │   ├── core/             configuración, contenedor de servicios, roles, perfiles (acceso.py), avisos y auditoría
+│   │   ├── dominios/         API y lógica por dominio: inicio, activos (catálogo, solicitudes, stacks), costos, riesgo, plataforma
+│   │   ├── ai/               agente con herramientas, base de conocimiento, guardas y cliente MCP
+│   │   ├── llm/              Gemini o Azure OpenAI detrás de una interfaz, con cupo por usuario
 │   │   ├── providers/        acceso a cada nube detrás de un contrato común (Azure y AWS)
 │   │   ├── collectors/       pasos del job diario: inventario, costos, hallazgos, KPIs, reporte y avisos
 │   │   ├── db/               modelo canónico (SQLAlchemy) sobre Azure SQL
@@ -103,7 +118,7 @@ cloudops-copilot/
 │   └── tests/                unitarias, de contrato (respuestas grabadas) e integración
 ├── frontend/                 panel React + TypeScript + Vite, con Vitest y Playwright
 ├── infra/
-│   ├── terraform/            infraestructura de la plataforma en Azure
+│   ├── terraform/            infraestructura de la plataforma en Azure (y la variante privada, environments/)
 │   └── modules/aws-onboarding/  federación, rol de lectura, Resource Explorer y export de costos en AWS
 ├── k8s-agent/                agente de solo lectura para clústeres de Kubernetes
 ├── integrations/teams-bot/   manifiesto de la app de Teams
@@ -121,7 +136,7 @@ Empieza por el [índice de documentación](docs/README.md). Lo más consultado:
 - [Despliegue en Azure](docs/deployment.md): permisos, Terraform y publicación.
 - [API](docs/api.md): catálogo de endpoints.
 - [Seguridad](docs/security.md): modelo de amenazas y controles.
-- [Plan de evolución](docs/plan/README.md): arquitectura objetivo, AWS y multinube, mejoras por módulo y hoja de ruta.
+- [Plan de evolución](docs/plan/README.md): arquitectura objetivo, AWS y multinube, dominios, IA, áreas y self-service, solicitudes de infraestructura y adaptación empresarial.
 - [Pendientes e integraciones futuras](docs/roadmap.md).
 
 ## Comandos útiles
