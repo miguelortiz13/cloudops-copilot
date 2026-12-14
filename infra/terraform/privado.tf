@@ -22,8 +22,10 @@ locals {
   zonas = local.privado ? toset(concat(["privatelink.database.windows.net", "privatelink.file.core.windows.net",
   "privatelink.blob.core.windows.net"], var.openai == null ? [] : ["privatelink.openai.azure.com"])) : toset([])
   # El entorno donde corren API, jobs y panel, y la URL del panel (y del API, misma dirección detrás de Front Door).
-  cae_id       = module.cae.id
-  frontend_url = local.privado ? "https://${azurerm_cdn_frontdoor_endpoint.this[0].host_name}" : module.web[0].url
+  cae_id = module.cae.id
+  # En el entorno con workload profiles Azure pone las apps en "Consumption": declararlo evita la deriva en cada plan.
+  workload_profile = local.privado ? "Consumption" : null
+  frontend_url     = local.privado ? "https://${azurerm_cdn_frontdoor_endpoint.this[0].host_name}" : module.web[0].url
 }
 
 resource "azurerm_virtual_network" "this" {
@@ -107,11 +109,12 @@ resource "azurerm_private_endpoint" "this" {
 # El panel como contenedor (nginx) en el entorno interno: el Static Web App sería un endpoint público más.
 module "panel" {
   count  = local.privado ? 1 : 0
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app?ref=v0.6.1"
 
   name                         = "ca-${local.base}-panel"
   resource_group_name          = module.rg.name
   container_app_environment_id = local.cae_id
+  workload_profile_name        = local.workload_profile
   tags                         = local.tags
   image                        = var.web_image
   min_replicas                 = var.api_min_replicas

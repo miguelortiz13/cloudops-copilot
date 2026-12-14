@@ -27,7 +27,9 @@ Después del primer apply con red privada:
      --build-arg VITE_AZURE_AD_TENANT_ID=$(terraform output -raw tenant_id) --build-arg VITE_API_SCOPE=$(terraform output -raw api_scope) frontend/
    ```
    En el primer apply no existe todavía: cualquier imagen que sirva en el puerto 80 deja crear el entorno.
-3. **Pruebas de humo** contra la URL de Front Door (`terraform output frontend_url`): `/` responde el panel, `/api/inventory/health`
+3. **Base de datos**: `scripts/db-bootstrap.sh` (migraciones y usuario de la identidad del API). Con red privada enciende el
+   acceso público de la base solo mientras corre; si la política de la empresa no lo permite, ejecutarlo desde la VNet.
+4. **Pruebas de humo** contra la URL de Front Door (`terraform output frontend_url`): `/` responde el panel, `/api/inventory/health`
    el API, y ningún otro nombre de la plataforma resuelve a una IP pública (`nslookup` de la base, el storage y Azure OpenAI
    desde fuera de la VNet no deben dar acceso).
 
