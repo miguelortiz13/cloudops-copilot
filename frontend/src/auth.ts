@@ -95,7 +95,8 @@ export async function logout(): Promise<void> {
   if (!authEnabled) return;
   olvidarVerComo(); // quien entre después en esta pestaña no hereda el perfil
   const instance = await getInstance();
-  await instance.logoutRedirect();
+  // De vuelta a la página de inicio de sesión del panel (misma URI registrada para el login).
+  await instance.logoutRedirect({ postLogoutRedirectUri: `${window.location.origin}/` });
 }
 
 /**

@@ -130,4 +130,5 @@ Plantilla: [`frontend/.env.example`](../frontend/.env.example).
 |---|---|
 | `VITE_API_URL` | URL del backend (`http://localhost:8000` por defecto) |
 | `VITE_USER_DISPLAY_NAME` / `VITE_USER_ROLE` | Nombre y rol mostrados en el panel |
-| `VITE_AZURE_AD_CLIENT_ID`, `VITE_AZURE_AD_TENANT_ID`, `VITE_API_SCOPE` | Login con Entra ID; las tres o ninguna |
+| `VITE_AZURE_AD_CLIENT_ID`, `VITE_AZURE_AD_TENANT_ID`, `VITE_API_SCOPE` | Login con Entra ID; las tres o ninguna. Con ellas el panel muestra la página de inicio de sesión y el botón de cerrar sesión (abajo en la barra lateral), que vuelve a esa página |
+| `VITE_APP_NAME` / `VITE_ORG_NAME` / `VITE_LOGIN_TAGLINE` | Nombre de la plataforma (inicio de sesión, barra lateral y título), organización y lema del inicio de sesión. En el CD salen de las variables del repositorio `APP_NAME`, `ORG_NAME` y `LOGIN_TAGLINE`; vacías = valores por defecto |

@@ -136,6 +136,9 @@ jobs:
       build-command: npm ci --no-audit --no-fund && npm run build
       build-env: |
         VITE_USER_DISPLAY_NAME=${{ vars.USER_DISPLAY_NAME }}
+        VITE_APP_NAME=${{ vars.APP_NAME }}
+        VITE_ORG_NAME=${{ vars.ORG_NAME }}
+        VITE_LOGIN_TAGLINE=${{ vars.LOGIN_TAGLINE }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

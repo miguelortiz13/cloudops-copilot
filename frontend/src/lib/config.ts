@@ -8,6 +8,13 @@ export const API_URL = API === '/' ? '' : API?.replace(/\/$/, '') || 'http://loc
 /** La URL absoluta del API, para lo que se copia fuera del panel (el comando MCP). */
 export const apiAbsoluta = () => API_URL || window.location.origin;
 
+/** Marca y textos del inicio de sesión (variables VITE_*; vacías = valores por defecto). */
+export const APP_NAME = (import.meta.env.VITE_APP_NAME as string | undefined) || 'CloudOps Copilot';
+export const ORG_NAME = (import.meta.env.VITE_ORG_NAME as string | undefined) || '';
+export const LOGIN_TAGLINE =
+  (import.meta.env.VITE_LOGIN_TAGLINE as string | undefined) ||
+  'Inventario, costos, seguridad y operación de tus nubes en un solo lugar.';
+
 export const USER_NAME = (import.meta.env.VITE_USER_DISPLAY_NAME as string | undefined) || 'Operador';
 export const USER_ROLE = (import.meta.env.VITE_USER_ROLE as string | undefined) || 'DevOps Engineer';
 export const USER_INITIALS = USER_NAME.split(/\s+/)
