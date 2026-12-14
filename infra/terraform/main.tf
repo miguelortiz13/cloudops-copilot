@@ -91,7 +91,7 @@ module "rg" {
 # Identidad de la plataforma: solo lectura, sin secretos
 # ---------------------------------------------------------------------------
 module "api_identity" {
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/user-assigned-identity?ref=v0.3.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/user-assigned-identity?ref=v0.4.0"
 
   name                = "id-${local.base}"
   resource_group_name = module.rg.name

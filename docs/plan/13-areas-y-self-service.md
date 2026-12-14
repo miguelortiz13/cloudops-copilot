@@ -75,11 +75,11 @@ La plataforma pasa de observar a **recibir pedidos y resolverlos por PR**, siemp
 | 8.1 Panel por perfil (menú, acciones, resumen y reportes según el perfil) y Terraform del encendido (`profiles_enabled`) | Hecho |
 | 8.1 Encendido en producción (1-dic) | Hecho |
 | 8.1 "Ver como": un administrador mira el panel como un área o equipo, en solo lectura y auditado | Hecho |
-| 8.1 Prueba con usuarios sintéticos | Pendiente |
+| 8.1 Prueba con usuarios sintéticos | Hecho (14-dic): un usuario por área y por equipo contra el API real. Cada área entra solo a sus dominios y capacidades; nexpos y sspm ven solo lo suyo en recursos, hallazgos, incidentes y solicitudes, y tampoco lo cruzan por el chat ni por MCP (token con perfil de equipo); sin grupo, Entra ID no le da token (AADSTS50105) |
 | 8.2 Catálogo de servicios y scorecards: *Activos → Servicios* ([detalle](../modules/inventory-governance.md#catálogo-de-servicios)) | Hecho (el alcance por equipo llega con la 8.1) |
-| 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Construido; falta crear la GitHub App y probar el primer PR |
+| 8.3 Golden paths: base de datos y almacenamiento por PR, con guardrails ([detalle](../modules/golden-paths.md)) | Hecho: GitHub App `cloudops-golden-paths` conectada; probado de punta a punta el 14-dic-2026 en el repositorio de prueba (stack `web-api` pedido, aplicado, verificado *activo*, dado de baja y *retirado*) |
 | 8.3 Más caminos: bóveda de secretos y servicio (Container App), y guardrails como check del PR (`cloudops/guardrails`) | Hecho |
 | 8.3 Cola (complemento con Storage Queue y rol de datos) y ambiente efímero (stack en dev o lab, tier S, que vence en hasta 14 días y recibe su baja sola) | Hecho |
 | 8.4 Acceso temporal: un área o equipo por horas, con aprobación de otro administrador y vencimiento solo ([detalle](../security.md#acceso-por-área-y-por-equipo)) | Hecho |
-| 8.4 Cuota mayor de IA por horas y revisión trimestral de accesos (miembros desde Entra ID con `access_review_enabled`) | Hecho; falta activar el permiso de Graph |
-| 8.5 Avisos por área: un canal por área con lo de sus dominios, además del general ([detalle](../modules/notifications-reports.md#motor-de-avisos)) | Hecho; falta cargar los webhooks de cada área |
+| 8.4 Cuota mayor de IA por horas y revisión trimestral de accesos (miembros desde Entra ID con `access_review_enabled`) | Hecho; permiso de Graph activo (la revisión lee los miembros desde Entra ID) |
+| 8.5 Avisos por área: un canal por área con lo de sus dominios, además del general ([detalle](../modules/notifications-reports.md#motor-de-avisos)) | Hecho (14-dic): canales de soporte, seguridad, cumplimiento, finops y plataforma cargados en la bóveda de secretos y probados; dirección usa el general |

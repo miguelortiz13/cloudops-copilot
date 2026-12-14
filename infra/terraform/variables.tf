@@ -292,7 +292,8 @@ variable "golden_paths" {
     org/proyecto/repo, con la identidad del API como usuario de la organización), su rama base, entorno y
     regiones. private = true solo si el repositorio lo es: entonces la tag Owner lleva el correo de quien pide.
     container_app_environment: referencia HCL al entorno de Container Apps del proyecto (p. ej. module.cae.id); sin ella
-    no se ofrece el camino "servicio".
+    no se ofrece el camino "servicio". resource_group (p. ej. module.rg_existente.name) e identities
+    (module.x.principal_id) permiten pedir sobre lo que el proyecto ya tenía; budget_usd topa lo estimado de sus stacks.
   EOT
   type = map(object({
     repo          = string
@@ -304,6 +305,10 @@ variable "golden_paths" {
     private       = optional(bool, false)
 
     container_app_environment = optional(string)
+    # Adopción (plan 14, 9.4): grupo de recursos e identidades que el proyecto ya tiene, y su presupuesto mensual en USD.
+    resource_group = optional(string)
+    identities     = optional(list(string))
+    budget_usd     = optional(number)
   }))
   default = {}
 
