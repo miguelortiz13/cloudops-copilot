@@ -69,11 +69,7 @@ module "collector" {
   env     = merge(local.collector_env, local.aws_env, local.cost_export_env, local.openai_env)
 
   # La URL del webhook y la clave del modelo son credenciales: van como secretos, no como variables.
-  secrets = merge(
-    local.notify_enabled ? { "notify-webhook-url" = var.notify_webhook_url } : {},
-    local.area_notify_secret,
-    local.gemini_enabled ? { "gemini-api-key" = var.gemini_api_key } : {},
-  )
+  key_vault_secrets = { for k, v in local.kv_ref : k => v if contains(["notify-webhook-url", "notify-area-webhooks", "gemini-api-key"], k) }
   secret_env = merge(
     local.notify_enabled ? { NOTIFY_WEBHOOK_URL = "notify-webhook-url" } : {},
     local.area_notify_env,

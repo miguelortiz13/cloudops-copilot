@@ -153,7 +153,9 @@ def para_asistente(credenciales, acceso: acceso_.Acceso = acceso_.TODO) -> List[
         elif acceso.alcance is not None and h.nombre in CON_ALCANCE:
             h.funcion = partial(h.funcion, alcance=acceso.alcance)
             salida.append(h)
-    return salida
+    from app.ai import mcp_cliente
+
+    return salida + mcp_cliente.herramientas(acceso.ve)
 
 
 def _todas(credenciales, tipos_de_conocimiento: List[str]) -> List[Herramienta]:

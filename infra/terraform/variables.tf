@@ -433,3 +433,20 @@ variable "kubernetes_watch_cron" {
   type        = string
   default     = "*/10 * * * *"
 }
+
+variable "mcp_servers" {
+  description = "Servidores MCP externos que el chat usa como cliente (plan 11, IA-3): nombre => url, dominio que lo ve y herramientas permitidas (solo lectura)."
+  type = map(object({
+    url          = string
+    dominio      = optional(string, "operacion")
+    herramientas = list(string)
+  }))
+  default = {}
+}
+
+variable "mcp_tokens" {
+  description = "Token de cada servidor MCP externo (p. ej. un fine-grained PAT de GitHub de solo lectura). Va a Key Vault."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+}

@@ -7,6 +7,9 @@ herramientas de solo lectura del chat (app/ai/herramientas.py), las mismas guard
 - Autenticación con un **token MCP** con rol Lector que emite un administrador en *Plataforma → IA*;
   se guarda solo su hash en la tabla `mcp_tokens` (compartida por todas las réplicas; sin base, en
   `DATA_DIR/mcp/tokens.json`), se puede revocar y vence. Un `tokens.json` previo se importa solo una vez.
+- **Recursos** (`resources/*`): la ficha de un recurso, un incidente y su post-mortem, por URI
+  (`cloudops://recurso/{uid}`, `cloudops://incidente/{id}`, `cloudops://incidente/{id}/postmortem`), con el mismo
+  perfil, alcance, cupo y auditoría que las herramientas. `resources/list` trae los incidentes recientes.
 - Cada llamada a una herramienta queda en la auditoría (actor = token y quién lo emitió) y deja su traza
   (`mcp.<herramienta>`, dominio Plataforma). Los resultados van marcados como datos no confiables.
 
@@ -231,6 +234,64 @@ def _llamar(nombre: str, argumentos: Any, usuario: Usuario, token_id: str, crede
             "isError": bool(error)}
 
 
+PLANTILLAS = [
+    {"uriTemplate": "cloudops://recurso/{uid}", "name": "Ficha de un recurso", "mimeType": "application/json",
+     "description": "Recurso del inventario: cuenta, tags, costo de 30 días, hallazgos e IaC. uid como lo da buscar_recursos."},
+    {"uriTemplate": "cloudops://incidente/{id}", "name": "Incidente", "mimeType": "application/json",
+     "description": "Alertas, diagnóstico, tormenta y línea de tiempo de un incidente."},
+    {"uriTemplate": "cloudops://incidente/{id}/postmortem", "name": "Post-mortem", "mimeType": "text/markdown",
+     "description": "El post-mortem de un incidente resuelto, si existe."},
+]
+
+
+def _leer_recurso(uri: str, usuario: Usuario, token_id: str, credenciales) -> Dict[str, Any]:
+    """resources/read. Lo que el perfil no ve no existe (mismo error que un URI inexistente)."""
+    from urllib.parse import unquote
+
+    if not _cupo(token_id):
+        raise ValueError(f"Cupo agotado: {MAX_POR_HORA} llamadas por hora por token.")
+    tiene = {h.nombre: h for h in herramientas.para_asistente(credenciales, usuario.acceso)}
+    dato, tipo, texto = None, "application/json", None
+    if uri.startswith("cloudops://recurso/") and "buscar_recursos" in tiene:
+        from app.dominios.activos import servicio
+
+        try:
+            dato = servicio.ficha(unquote(uri[len("cloudops://recurso/"):]), usuario.acceso.alcance)
+        except servicio.NoExiste:
+            dato = None
+    elif uri.startswith("cloudops://incidente/") and "incidente" in tiene:
+        resto = uri[len("cloudops://incidente/"):]
+        numero, _, sub = resto.partition("/")
+        if numero.isdigit() and sub in ("", "postmortem"):
+            d = agente.ejecutar(tiene["incidente"], {"id": int(numero)})
+            if not d.get("error"):
+                if sub == "postmortem":
+                    texto, tipo = d.get("postmortem"), "text/markdown"
+                    dato = {"postmortem": texto} if texto else None
+                else:
+                    dato = d
+    auditar(usuario, "mcp.recurso", uri[:300], resultado="ok" if dato else "error")
+    if not dato:
+        raise LookupError("No existe ese recurso o tu perfil no lo ve.")
+    contenido = texto if texto is not None else json.dumps(guardas.envolver(dato), ensure_ascii=False, default=str)
+    return {"contents": [{"uri": uri, "mimeType": tipo, "text": contenido}]}
+
+
+def _listar_recursos(usuario: Usuario, credenciales) -> Dict[str, Any]:
+    """Los incidentes de los últimos 30 días (y sus post-mortem) que el perfil ve."""
+    tiene = {h.nombre: h for h in herramientas.para_asistente(credenciales, usuario.acceso)}
+    if "incidentes" not in tiene:
+        return {"resources": []}
+    items = agente.ejecutar(tiene["incidentes"], {"dias": 30, "limite": 25}).get("items", [])
+    salida = []
+    for i in items:
+        nombre = f"Incidente #{i.get('id')}: {str(i.get('title', ''))[:80]}"
+        salida.append({"uri": f"cloudops://incidente/{i.get('id')}", "name": nombre, "mimeType": "application/json"})
+        if i.get("has_postmortem"):
+            salida.append({"uri": f"cloudops://incidente/{i.get('id')}/postmortem", "name": f"Post-mortem · {nombre}", "mimeType": "text/markdown"})
+    return {"resources": salida}
+
+
 def _responder(msg: Any, usuario: Usuario, token_id: str, credenciales) -> Optional[Dict[str, Any]]:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Petición JSON-RPC inválida."}}
@@ -240,7 +301,7 @@ def _responder(msg: Any, usuario: Usuario, token_id: str, credenciales) -> Optio
     if metodo == "initialize":
         pedida = params.get("protocolVersion")
         resultado = {"protocolVersion": pedida if pedida in VERSIONES else VERSIONES[0],
-                     "capabilities": {"tools": {"listChanged": False}},
+                     "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False, "subscribe": False}},
                      "serverInfo": {"name": "cloudops-copilot", "version": "1.0.0"}, "instructions": INSTRUCCIONES}
     elif metodo == "ping":
         resultado = {}
@@ -248,6 +309,15 @@ def _responder(msg: Any, usuario: Usuario, token_id: str, credenciales) -> Optio
         resultado = {"tools": [_herramienta(h) for h in herramientas.para_asistente(credenciales, usuario.acceso)]}
     elif metodo == "tools/call":
         resultado = _llamar(str(params.get("name", "")), params.get("arguments"), usuario, token_id, credenciales)
+    elif metodo == "resources/templates/list":
+        resultado = {"resourceTemplates": PLANTILLAS}
+    elif metodo == "resources/list":
+        resultado = _listar_recursos(usuario, credenciales)
+    elif metodo == "resources/read":
+        try:
+            resultado = _leer_recurso(str(params.get("uri", ""))[:700], usuario, token_id, credenciales)
+        except (LookupError, ValueError) as exc:
+            return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32002, "message": str(exc)}}
     else:
         return {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"Método no soportado: {metodo}"}}
     return {"jsonrpc": "2.0", "id": msg["id"], "result": resultado}

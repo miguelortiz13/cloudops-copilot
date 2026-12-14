@@ -128,6 +128,33 @@ Conectar Claude Code (el panel muestra el comando con el token al emitirlo):
 claude mcp add --transport http cloudops https://<api>/mcp --header "Authorization: Bearer <token>"
 ```
 
+### Recursos MCP
+
+Además de herramientas, el servidor publica **recursos** que un agente puede leer y adjuntar como contexto:
+
+| URI | Contenido |
+|---|---|
+| `cloudops://recurso/{uid}` | Ficha del recurso: cuenta, tags, costo de 30 días, hallazgos e IaC (JSON) |
+| `cloudops://incidente/{id}` | Alertas, diagnóstico, tormenta y línea de tiempo (JSON) |
+| `cloudops://incidente/{id}/postmortem` | El post-mortem (Markdown) |
+
+`resources/list` trae los incidentes de los últimos 30 días (y su post-mortem si existe). Rigen el perfil y el alcance del token (lo que no ve responde igual que un URI inexistente), el cupo por token y la auditoría (`mcp.recurso`).
+
+### MCP como cliente
+
+El chat y el diagnóstico también pueden **usar** servidores MCP externos, por ejemplo el de GitHub para ver commits y PRs recientes de un servicio durante un incidente ([`app/ai/mcp_cliente.py`](../../backend/app/ai/mcp_cliente.py)). Se configura en Terraform:
+
+```hcl
+mcp_servers = {
+  github = { url = "https://api.githubcopilot.com/mcp/", herramientas = ["list_commits", "list_pull_requests", "get_pull_request"] }
+}
+mcp_tokens = { github = "<fine-grained PAT de solo lectura>" }   # va a Key Vault
+```
+
+- Solo las herramientas de la lista, publicadas como `<servidor>__<herramienta>`; el dominio (por defecto Operación) decide qué perfil las ve.
+- Mismas guardas que las propias: argumentos validados con el esquema del servidor, resultado acotado y marcado como no confiable.
+- La lista se cachea 10 minutos; un servidor caído no rompe el chat, sus herramientas simplemente no aparecen.
+
 ## Base de conocimiento (RAG)
 
 [`app/ai/conocimiento.py`](../../backend/app/ai/conocimiento.py) indexa lo que no son datos estructurados (los costos, el inventario y los hallazgos se consultan siempre con sus herramientas, que son exactas):
