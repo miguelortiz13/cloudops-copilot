@@ -83,7 +83,7 @@ def test_protocolo_y_herramientas_con_auditoria_y_traza(cliente):
     assert r["isError"] is False and '"datos_no_confiables"' in r["content"][0]["text"] and '"total": 2' in r["content"][0]["text"]
     r = rpc(cliente, "tools/call", {"name": "hallazgos", "arguments": {"severidad": "todas"}}, token).json()["result"]
     assert r["isError"] is True and "Argumento inválido" in r["content"][0]["text"]  # mismas guardas que el chat
-    assert rpc(cliente, "resources/list", token=token).json()["error"]["code"] == -32601
+    assert rpc(cliente, "prompts/list", token=token).json()["error"]["code"] == -32601
 
     assert [(a[1], a[2], a[3]) for a in cliente.auditados] == [("mcp.herramienta", "hallazgos", "ok"), ("mcp.herramienta", "hallazgos", "error")]
     assert cliente.auditados[0][0].startswith("mcp:") and "ana@x" in cliente.auditados[0][0]
@@ -160,3 +160,41 @@ def test_si_la_tabla_todavia_no_existe_la_importacion_se_reintenta(cliente, monk
         assert mcp.validar(previo["token"], ahora)["id"] == previo["id"]
     finally:
         db.reset_engine()
+
+
+def test_recursos_ficha_incidente_y_postmortem_con_alcance(cliente, monkeypatch):
+    from app.ai import herramientas
+    from app.dominios.activos import servicio
+
+    previo = herramientas.para_asistente
+    detalle = {7: {"id": 7, "title": "pagos caído", "postmortem": "## Qué pasó\nSe cayó."}, 8: {"id": 8, "title": "sin pm", "postmortem": None}}
+
+    def para_asistente(cred, *acceso):
+        hs = previo(cred, *acceso)
+        for h in hs:
+            if h.nombre == "incidente":
+                h.funcion = lambda id, **_: detalle.get(id) or {"error": "No existe ese incidente."}
+            if h.nombre == "incidentes":
+                h.funcion = lambda **_: {"items": [{"id": 7, "title": "pagos caído", "has_postmortem": True}, {"id": 8, "title": "sin pm"}]}
+        return hs
+
+    monkeypatch.setattr(herramientas, "para_asistente", para_asistente)
+    monkeypatch.setattr(servicio, "ficha", lambda uid, alcance=None: {"uid": uid, "name": "vm-api"} if uid == "azure:/vm" else (_ for _ in ()).throw(servicio.NoExiste(uid)))
+    token = mcp.emitir("claude-code", 30, "ana@x")["token"]
+    init = rpc(cliente, "initialize", {"protocolVersion": "2025-06-18"}, token).json()["result"]
+    assert "resources" in init["capabilities"]
+    plantillas = rpc(cliente, "resources/templates/list", token=token).json()["result"]["resourceTemplates"]
+    assert {p["uriTemplate"] for p in plantillas} == {"cloudops://recurso/{uid}", "cloudops://incidente/{id}", "cloudops://incidente/{id}/postmortem"}
+    uris = [r["uri"] for r in rpc(cliente, "resources/list", token=token).json()["result"]["resources"]]
+    assert uris == ["cloudops://incidente/7", "cloudops://incidente/7/postmortem", "cloudops://incidente/8"]
+
+    leer = lambda uri: rpc(cliente, "resources/read", {"uri": uri}, token).json()  # noqa: E731
+    pm = leer("cloudops://incidente/7/postmortem")["result"]["contents"][0]
+    assert pm["mimeType"] == "text/markdown" and pm["text"].startswith("## Qué pasó")
+    inc = leer("cloudops://incidente/7")["result"]["contents"][0]
+    assert '"datos_no_confiables"' in inc["text"] and "pagos caído" in inc["text"]
+    assert "vm-api" in leer("cloudops://recurso/azure%3A%2Fvm")["result"]["contents"][0]["text"]
+    for malo in ("cloudops://incidente/8/postmortem", "cloudops://incidente/99", "cloudops://recurso/azure:/otro", "file:///etc/passwd",
+                 "cloudops://incidente/7/../x"):
+        assert leer(malo)["error"]["code"] == -32002, malo
+    assert ("mcp.recurso", "cloudops://incidente/7/postmortem", "ok") in [(a[1], a[2], a[3]) for a in cliente.auditados]

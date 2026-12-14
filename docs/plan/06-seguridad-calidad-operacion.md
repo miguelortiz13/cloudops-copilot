@@ -24,15 +24,15 @@ Tabla `audit_log` de solo inserción, con quién, qué, sobre qué, cuándo, des
 
 | Control | Estado | Acción |
 |---|---|---|
-| Identidad administrada, sin secretos de Azure | Hecho | Extender a AWS por federación OIDC |
+| Identidad administrada, sin secretos de Azure | Hecho | AWS también por federación OIDC (`infra/terraform/aws.tf`, `test_federacion_aws.py`) |
 | CORS restringido y Entra ID obligatorio en el despliegue | Hecho | — |
 | Validación de comandos de Kubernetes (RFC 1123, metacaracteres) | Hecho | Mantener con pruebas |
-| Límite de tasa por usuario en `/api/chat` y `/api/k8s/chat` | Falta | Fase 1 |
-| Cabeceras de seguridad en el panel (CSP, HSTS, frame-ancestors) | Falta | `staticwebapp.config.json`, fase 1 |
-| Escaneo de dependencias (Dependabot, `pip-audit`, `npm audit`) | Falta | Fase 1, en CI |
-| Escaneo de la imagen (Trivy) y SBOM | Falta | Fase 1, en CI |
-| Secretos en Key Vault | Falta | Fase 1 |
-| Pruebas de seguridad del API (autorización por rol en cada endpoint) | Parcial | Fase 1, una prueba por endpoint y rol |
+| Límite de tasa por usuario en `/api/chat` y `/api/k8s/chat` | Hecho | `app/llm/limits.py`: cupo diario por usuario y por perfil |
+| Cabeceras de seguridad en el panel (CSP, HSTS, frame-ancestors) | Hecho | `frontend/public/staticwebapp.config.json` |
+| Escaneo de dependencias (Dependabot, `pip-audit`, `npm audit`) | Hecho | `.github/dependabot.yml` y el job de dependencias de CI |
+| Escaneo de la imagen (Trivy) y SBOM | Hecho | Trivy en `container-build` (HIGH y CRITICAL con parche frenan); SBOM atestado y firma Cosign en el CD |
+| Secretos en Key Vault | Hecho | `infra/terraform/secrets.tf`: el API y los jobs leen cada secreto de Key Vault con su identidad; la app solo guarda la referencia |
+| Pruebas de seguridad del API (autorización por rol en cada endpoint) | Hecho | `test_authz.py` recorre todas las rutas: toda escritura declara su rol (o está en la lista explicada) y cada una niega al rol inferior; los canales de ingesta rechazan sin su token |
 
 ## Estrategia de pruebas
 
