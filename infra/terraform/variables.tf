@@ -450,3 +450,13 @@ variable "mcp_tokens" {
   default     = {}
   sensitive   = true
 }
+
+variable "terraform_principal_type" {
+  description = "Tipo de quien aplica Terraform (recibe Key Vault Secrets Officer en la bóveda de secretos): User en local, ServicePrincipal en un pipeline con OIDC."
+  type        = string
+  default     = "User"
+  validation {
+    condition     = contains(["User", "ServicePrincipal", "Group"], var.terraform_principal_type)
+    error_message = "User, ServicePrincipal o Group."
+  }
+}
