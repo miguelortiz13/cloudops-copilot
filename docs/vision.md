@@ -17,6 +17,8 @@ Una capa de observación y recomendación sobre Azure y AWS que:
 3. **Explica** en lenguaje natural, a través de agentes de IA que reciben el mismo contexto que muestra el panel.
 4. **Avisa** en Discord, Slack o Teams de hallazgos críticos, recolectores caídos, anomalías de gasto y presupuestos, y envía un reporte ejecutivo cada mes.
 5. **Propone** remediaciones como código (HCL de Terraform, comandos `az`) para que una persona las revise y aplique.
+6. **Atiende** pedidos de infraestructura: golden paths y stacks que llegan como un PR con guardrails al repo de cada proyecto; el equipo revisa, fusiona y aplica.
+7. **Reparte** la información por área y por equipo: cada uno ve, recibe y consulta lo suyo.
 
 ## Principios
 
@@ -33,6 +35,8 @@ Una capa de observación y recomendación sobre Azure y AWS que:
 - Equipos de plataforma, DevOps y SRE que operan Azure multi-suscripción y AWS multicuenta.
 - Responsables de FinOps que necesitan showback por tag sobre la factura real.
 - Equipos de seguridad que quieren priorizar hallazgos por impacto.
+- Áreas de soporte, cumplimiento y dirección, y equipos de producto que piden infraestructura sin esperar a plataforma.
+- Hoy se adapta a **una empresa** con Azure como nube principal ([plan 15](plan/15-adaptacion-azure-empresarial.md)); su equipo seguirá haciendo cambios de su lado.
 
 ## Qué no es
 

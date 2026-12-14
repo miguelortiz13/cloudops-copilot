@@ -13,8 +13,8 @@
 
 | Documento | Para qué |
 |---|---|
-| [Arquitectura](architecture.md) | Componentes, capas del backend y servicios |
-| [Flujos](flows.md) | Job diario, avisos, reporte mensual, inicio de sesión y despliegue, con diagramas |
+| [Arquitectura](architecture.md) | Componentes, capas del backend, servicios y la variante privada |
+| [Flujos](flows.md) | Job diario, avisos, reporte mensual, inicio de sesión, solicitud de infraestructura y despliegue, con diagramas |
 | [Modelo de datos](data-model.md) | Tablas del modelo canónico y lecturas sin abrir la base |
 | [Decisiones de arquitectura (ADR)](adr/README.md) | Por qué el sistema es como es |
 
@@ -30,14 +30,17 @@
 
 | Documento | Para qué |
 |---|---|
-| [Despliegue en Azure](deployment.md) | Permisos, estado de Terraform, despliegue y destrucción |
+| [Despliegue en Azure](deployment.md) | Permisos, estado de Terraform, Key Vault, despliegue privado y destrucción |
+| [Entornos dev, qa y prod](../infra/terraform/environments/README.md) | Variante privada: un estado por entorno, pasos tras el primer apply y pruebas de humo |
 | [Operación](operations.md) | Recursos desplegados, costo, tareas del día a día y cambios de infraestructura |
-| [Seguridad](security.md) | Modelo de amenazas, autenticación, roles y controles |
+| [Seguridad](security.md) | Modelo de amenazas, inicio de sesión, roles, perfiles por área y equipo, secretos y controles |
+| [Runbooks](runbooks/README.md) | Qué hacer ante cada tipo de incidente (también los usa la IA) |
 | [API](api.md) | Catálogo de endpoints |
 
 ## Módulos
 
 - [Inventario y gobernanza](modules/inventory-governance.md)
+- [Pedir infraestructura: golden paths y stacks](modules/golden-paths.md)
 - [FinOps](modules/finops.md)
 - [SecOps](modules/secops.md)
 - [Cumplimiento](modules/compliance.md)
@@ -61,5 +64,6 @@
 ## Seguimiento
 
 - [Hoja de ruta por fases](plan/07-hoja-de-ruta.md)
+- [Adaptación empresarial (plan 15)](plan/15-adaptacion-azure-empresarial.md) y la [consulta al tenant corporativo](plan/15-consulta-tenant-corporativo.md)
 - [Pendientes e integraciones futuras](roadmap.md)
 - [Changelog](../CHANGELOG.md)

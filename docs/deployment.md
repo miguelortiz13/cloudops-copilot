@@ -1,6 +1,6 @@
 # Despliegue en Azure
 
-La plataforma se despliega con un diseño de **costo cercano a cero**: el API escala a cero réplicas cuando nadie lo usa, el panel es una Static Web App gratuita y no hay ningún secreto de Azure en la configuración, porque la identidad es administrada.
+La plataforma se despliega con un diseño de **costo cercano a cero**: el API escala a cero réplicas cuando nadie lo usa, el panel es una Static Web App gratuita, no hay ningún secreto de Azure en la configuración porque la identidad es administrada, y las demás credenciales viven en Key Vault. Para un tenant corporativo hay una variante privada ([despliegue privado](#despliegue-privado-plan-15)).
 
 ## Recursos que se crean
 
@@ -8,8 +8,8 @@ La plataforma se despliega con un diseño de **costo cercano a cero**: el API es
 
 | Recurso | Nombre | Notas | Costo |
 |---|---|---|---|
-| Container Apps Environment | `cae-cloudops-dev` | Consumo, sin Log Analytics | $0 |
-| Container App (API) | `ca-cloudops-dev-api` | 0,5 vCPU / 1 GiB, **0 a 1 réplicas** | $0 dentro del cupo gratuito mensual |
+| Container Apps Environment | `cae-cloudops-dev` | Consumo; logs a `log-cloudops-dev` | $0 |
+| Container App (API) | `ca-cloudops-dev-api` | 0,5 vCPU / 1 GiB, **0 a 1 réplicas** (`api_min_replicas`, `api_max_replicas`) | $0 dentro del cupo gratuito mensual |
 | Identidad administrada | `id-cloudops-dev` | Reader, Storage Blob Data Reader | $0 |
 | Identidad de despliegue | `id-cloudops-dev-deploy` | Contributor solo sobre el grupo de recursos; credencial federada para GitHub Actions | $0 |
 | Storage Account + File Share | `stcloudopsdevdata` / `cloudops-data` (1 GB) | Montado en `/data` (`DATA_DIR`) | centavos |
@@ -18,13 +18,18 @@ La plataforma se despliega con un diseño de **costo cercano a cero**: el API es
 | Servidor Azure SQL | `sql-cloudops-dev-<sufijo>` | **centralus** (ver nota). Solo Entra ID; TLS 1.2 | $0 |
 | Base de datos | `sqldb-cloudops-dev` | Serverless 0,5-1 vCore, 32 GB, **oferta gratuita** con pausa automática al agotar el cupo | $0 |
 | App registrations (Entra ID) | `CloudOps Copilot API (dev)` y `CloudOps Copilot (dev)` | Acceso solo para usuarios asignados | $0 |
+| Grupos de Entra ID | Uno por rol, y con `profiles_enabled` uno por área y por equipo | Miembros en `role_members`, `area_members` y `teams` | $0 |
+| Key Vault | `kv-cloudops-dev-<sufijo>` | RBAC; webhooks, clave del modelo y de la GitHub App como secretos que las apps leen por referencia; borrado recuperable de 7 días y protección contra purga | centavos |
+| Log Analytics | `log-cloudops-dev` | Logs de consola de API y jobs; tope de 0,1 GB al día y 30 días | $0 (dentro de los 5 GB gratis) |
+| Container Apps Job (k8s-watch) | `caj-cloudops-dev-k8s-watch` | Con `kubernetes_clusters` y avisos configurados: cada 10 minutos, incidencias y chequeos de URLs | $0 dentro del cupo gratuito |
+| Container Apps Job (inventario) | `caj-cloudops-dev-inventory` | Solo con `inventory_cron`: inventario por hora | $0 dentro del cupo gratuito |
 
 **Base de datos.** La oferta gratuita incluye 100.000 vCore-segundos y 32 GB al mes. Al agotarse, la base se pausa hasta el mes siguiente en lugar de facturar el excedente (`freeLimitExhaustionBehavior = AutoPause`), así que el costo no puede pasar de USD 0; la plataforma sigue respondiendo en vivo. Se pausa sola tras 60 minutos sin conexiones (la oferta no admite otro valor) y la primera conexión posterior tarda hasta un minuto. Sin la oferta, el mismo uso costaría USD 0,52 por vCore-hora más USD 0,115 por GB-mes. Está en **centralus** porque Azure restringe la creación de servidores SQL en eastus2 y eastus para suscripciones de pago por uso (`ProvisioningDisabled`); la región se cambia con `sql_location`.
 
 Fuera del grupo:
 
 - **Estado de Terraform**: `rg-cloudops-tfstate`, creado por `scripts/bootstrap-state.sh`. Cuesta centavos al mes.
-- **Módulos**: la infraestructura de Azure usa los módulos estándar de [terraform-modules-iac](https://github.com/miguelortiz13/terraform-modules-iac) (`v0.3.0`): grupo de recursos, identidades, storage, entorno de Container Apps, API, recolector, Static Web App y Azure SQL gratuito. `infra/terraform/moved.tf` trasladó el estado de los recursos ya desplegados sin recrearlos.
+- **Módulos**: la infraestructura de Azure usa los módulos estándar de [terraform-modules-iac](https://github.com/miguelortiz13/terraform-modules-iac) (`v0.4.0` a `v0.6.1` según el módulo): grupo de recursos, identidades, storage, Key Vault, entorno de Container Apps (interno con red privada), API, jobs, Static Web App y Azure SQL gratuito (sin acceso público con red privada). `infra/terraform/moved.tf` trasladó el estado de los recursos ya desplegados sin recrearlos.
 - **Imagen del API**: pública en GitHub Container Registry (`ghcr.io/miguelortiz13/cloudops-copilot-api`), construida por la CI. Sin costo y sin credenciales para descargarla.
 
 ```mermaid
@@ -90,7 +95,13 @@ Completa:
 - las cuentas de estados de Terraform (incluida la de la propia plataforma, para que se reconozca como gestionada);
 - tu nombre en `org_name`.
 
-La clave de Gemini y el webhook de avisos, si los usas, mejor como variables de entorno: `export TF_VAR_gemini_api_key=...` y `export TF_VAR_notify_webhook_url=...`.
+Las credenciales nunca van en archivos: como variables de entorno (`TF_VAR_gemini_api_key`, `TF_VAR_notify_webhook_url`, `TF_VAR_notify_area_webhooks` con el JSON de los canales por área y `TF_VAR_github_app_private_key` con la llave de la GitHub App). Terraform las guarda en el Key Vault y las apps las leen por referencia. Para los siguientes `apply` se pueden leer del propio Key Vault (`az keyvault secret show`). Si quien aplica es un service principal, `terraform_principal_type = "ServicePrincipal"`.
+
+Opcional:
+
+- **Perfiles por área y equipo** (`profiles_enabled`, `area_members`, `teams`): ver [seguridad](security.md#acceso-por-área-y-por-equipo).
+- **Golden paths** (`github_app_id`, `golden_paths` por proyecto): ver [golden paths](modules/golden-paths.md).
+- **Red privada** (`private_network = true`): ver [despliegue privado](#despliegue-privado-plan-15).
 
 ### 3. Desplegar
 
@@ -105,10 +116,11 @@ La separación es deliberada: la identidad del despliegue continuo solo puede ac
 
 #### Despliegue continuo (GitHub Actions)
 
-1. **Imagen**: se construye y publica en GHCR con la etiqueta del commit (en los PRs, `pr-N`, sin desplegar).
-2. **API**: `az containerapp update` con esa imagen; espera a que la revisión quede aprovisionada y sana.
-3. **Panel**: se compila con la configuración de Entra ID y se publica en la Static Web App.
-4. **Prueba de humo**: health 200, API sin token 401, panel 200 y cabecera CSP presente.
+1. **Imagen**: se construye y publica en GHCR con la etiqueta del commit (en los PRs, `pr-N`, sin desplegar); se firma con Cosign y lleva su SBOM.
+2. **Migrar la base**: el job del recolector corre con la imagen nueva y `--solo-migrar`; si las migraciones fallan, el API no se despliega.
+3. **API**: `az containerapp update` con esa imagen; espera a que la revisión quede aprovisionada y sana.
+4. **Panel**: se compila con la configuración de Entra ID y la marca (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE`, opcionales) y se publica en la Static Web App.
+5. **Prueba de humo**: health 200, API sin token 401, panel 200 y cabecera CSP presente.
 
 Se autentica en Azure por OIDC con la identidad `id-cloudops-dev-deploy` ([`cicd.tf`](../infra/terraform/cicd.tf)), sin secretos de larga vida. El ambiente `dev` de GitHub solo acepta despliegues desde `main` y guarda como secretos los IDs de tenant, suscripción e identidad, para que no aparezcan en los logs públicos.
 
@@ -121,6 +133,7 @@ Configuración del ambiente `dev` en GitHub:
 | Secreto | `VITE_API_URL` / `VITE_AZURE_AD_CLIENT_ID` / `VITE_API_SCOPE` | Outputs `api_url`, `spa_client_id`, `api_scope` |
 | Variable | `RESOURCE_GROUP` / `CONTAINER_APP` / `STATIC_WEB_APP` | Nombres de los recursos |
 | Variable | `USER_DISPLAY_NAME` | Nombre que muestra el panel |
+| Variable | `APP_NAME` / `ORG_NAME` / `LOGIN_TAGLINE` | Opcionales: nombre, organización y lema de la página de inicio de sesión (vacías = valores por defecto) |
 
 #### Despliegue manual
 
@@ -140,15 +153,15 @@ Después del primer `terraform apply`, y cada vez que haya migraciones nuevas:
 ./scripts/db-bootstrap.sh
 ```
 
-Abre el firewall solo para tu IP, aplica las migraciones de Alembic, da acceso a la identidad del API (`CREATE USER ... FROM EXTERNAL PROVIDER` con lectura, escritura y DDL) y vuelve a cerrar el firewall aunque algo falle. Lo ejecuta el administrador de Entra ID del servidor, que es quien aplicó Terraform. No hay usuarios ni contraseñas de SQL.
+Abre el firewall solo para tu IP (con red privada, además enciende el acceso público de la base solo mientras corre y lo apaga al salir), aplica las migraciones de Alembic, da acceso a la identidad del API (`CREATE USER ... FROM EXTERNAL PROVIDER` con lectura, escritura y DDL) y vuelve a cerrar el firewall aunque algo falle. Lo ejecuta el administrador de Entra ID del servidor, que es quien aplicó Terraform. No hay usuarios ni contraseñas de SQL.
 
-El recolector diario aplica las migraciones nuevas por su cuenta (la identidad tiene DDL), así que este script solo hace falta la primera vez o para cambiar permisos.
+El CD aplica las migraciones nuevas antes de desplegar el API (y el recolector también puede, porque la identidad tiene DDL), así que este script solo hace falta la primera vez o para cambiar permisos.
 
 El estado se consulta con `GET /api/admin/database` (versión del esquema, filas por tabla y últimas ejecuciones de los recolectores). Despierta la base, así que no forma parte del health check.
 
 ### Recolector diario
 
-`caj-cloudops-dev-collector` ejecuta `python -m app.collectors.run`: migraciones, inventario, costos (un año la primera vez, después una ventana móvil de 7 días), hallazgos con su ciclo de vida, KPIs, la caché de la visión general de costos (consulta en vivo a Cost Management), las vistas precalculadas del panel, el reporte mensual, el resumen semanal y los avisos. Las dos cachés quedan en el File Share (`/data`) que comparte con el API: el API no precarga nada al arrancar (`COST_WARM_ENABLED=false`) y considera los datos vigentes hasta que termina la siguiente recolección. Cada recolector deja su ejecución en `collector_runs` y el job termina en error si alguno falla.
+`caj-cloudops-dev-collector` ejecuta `python -m app.collectors.run` ([sus 18 pasos](flows.md#job-diario-de-recolección)): migraciones, inventario (Azure, AWS y Kubernetes), drift, clasificación, costos (un año la primera vez, después una ventana móvil de 7 días), hallazgos con su ciclo de vida, KPIs, la caché de la visión general de costos, las vistas precalculadas del panel, los reportes, la base de conocimiento de la IA, la verificación de stacks y los avisos. Las dos cachés quedan en el File Share (`/data`) que comparte con el API: el API no precarga nada al arrancar (`COST_WARM_ENABLED=false`) y considera los datos vigentes hasta que termina la siguiente recolección. Cada recolector deja su ejecución en `collector_runs` y el job termina en error si alguno falla.
 
 ```bash
 # Ejecutarlo ahora (despierta la base: consume cupo durante la hora siguiente)
@@ -168,15 +181,23 @@ En local: `python -m app.collectors.run [--only inventory,costs]` con `DB_SERVER
 
 Obtiene un token con tu sesión de Azure CLI, que está preautorizada en el API (`allow_azure_cli`), recorre los módulos principales y comprueba que una petición sin token reciba `401`.
 
-Después abre la URL del panel (`terraform -chdir=infra/terraform output frontend_url`) e inicia sesión con tu cuenta.
+Después abre la URL del panel (`terraform -chdir=infra/terraform output frontend_url`): aparece la página de inicio de sesión; entra con **Iniciar sesión con Microsoft**. Para salir, el botón de cerrar sesión de la tarjeta de usuario (abajo en la barra lateral).
 
 ### Logs
 
-Sin Log Analytics, los logs se leen en vivo:
+En vivo, o los guardados en `log-cloudops-dev` (30 días):
 
 ```bash
 az containerapp logs show -g rg-cloudops-dev -n ca-cloudops-dev-api --follow
 ```
+
+## Despliegue privado (plan 15)
+
+Para un tenant corporativo: `private_network = true` despliega la plataforma sin endpoints públicos salvo Front Door Premium con WAF ([arquitectura](architecture.md#despliegue-privado-plan-15)). Un estado por entorno (`dev`, `qa`, `prod`) con su `backend.hcl` y su `.tfvars`; los ejemplos y los pasos posteriores al primer `apply` (aprobar la conexión de Private Link, imagen del panel con `VITE_API_URL=/`, base de datos y pruebas de humo) están en [`infra/terraform/environments/README.md`](../infra/terraform/environments/README.md).
+
+- **Costo**: Front Door Premium ~330 USD/mes fijo y ~7 USD/mes por endpoint privado; el entorno de Container Apps con el perfil de consumo no tiene cargo fijo.
+- **Aceptado** el 14-dic-2026 con un qa efímero en el laboratorio: panel y API por Front Door, API no alcanzable directo, base, storage y Azure OpenAI solo por endpoint privado, recolector y chat funcionando. Se destruyó el mismo día.
+- No dejes un `terraform.tfvars` de otro entorno en la carpeta: Terraform lo carga solo y mezcla valores.
 
 ## Dar acceso a otra persona
 
@@ -192,7 +213,7 @@ role_members = {
 
 Terraform la agrega al grupo de seguridad correspondiente y le da acceso al API y al panel.
 
-Sin asignación, Entra ID rechaza el inicio de sesión, tanto en el panel como desde la CLI. Qué permite cada rol está en [seguridad](security.md#autorización-por-rol). Un rol nuevo llega en el siguiente token, así que puede tardar hasta una hora o hasta volver a iniciar sesión.
+Con `profiles_enabled`, además del rol cada persona necesita un grupo de área (`area_members`) o de equipo (`teams`): sin perfil, entra pero no ve datos y puede pedir acceso desde el panel. Sin asignación, Entra ID rechaza el inicio de sesión, tanto en el panel como desde la CLI. Qué permite cada rol está en [seguridad](security.md#autorización-por-rol). Un rol nuevo llega en el siguiente token, así que puede tardar hasta una hora o hasta volver a iniciar sesión.
 
 ## Destruir
 
