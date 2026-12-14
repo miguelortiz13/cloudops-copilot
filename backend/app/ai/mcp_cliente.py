@@ -56,9 +56,8 @@ def _rpc(nombre: str, conf: Dict[str, Any], metodo: str, params: Optional[Dict[s
 
 
 def _herramientas_de(nombre: str, conf: Dict[str, Any]) -> List[Dict[str, Any]]:
-    hora, lista = _cache.get(nombre, (0.0, []))
-    if time.monotonic() - hora < TTL:
-        return lista
+    if nombre in _cache and time.monotonic() - _cache[nombre][0] < TTL:  # sin entrada = nunca listado (no comparar con 0)
+        return _cache[nombre][1]
     try:
         lista = [t for t in _rpc(nombre, conf, "tools/list").get("tools", []) if t.get("name") in conf["herramientas"]]
     except (requests.RequestException, ValueError, RuntimeError) as exc:
