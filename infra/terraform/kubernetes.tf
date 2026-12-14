@@ -36,12 +36,13 @@ resource "azurerm_role_assignment" "k8s_snapshot_reader" {
 # ---------------------------------------------------------------------------
 module "k8s_watch" {
   count  = length(var.kubernetes_clusters) > 0 && local.notify_enabled ? 1 : 0
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/container-app-job?ref=v0.6.1"
 
   name                         = "caj-${local.base}-k8s-watch"
   resource_group_name          = module.rg.name
   location                     = module.rg.location
   container_app_environment_id = local.cae_id
+  workload_profile_name        = local.workload_profile
   tags                         = local.tags
 
   cron_expression            = var.kubernetes_watch_cron
