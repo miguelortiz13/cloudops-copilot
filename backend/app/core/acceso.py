@@ -74,7 +74,7 @@ RUTAS_DE_EQUIPO: List[Tuple[str, str, str]] = [
     ("POST", r"/api/activos/ficha/explicacion", "activos"),
     # Pedir no cambia nada en la nube: abre un PR en el repositorio de su proyecto.
     ("GET", r"/api/activos/golden-paths(/vista|/\d+)?", "activos"),
-    ("POST", r"/api/activos/golden-paths(/\d+/(comentar|reenviar|cancelar))?", "activos"),
+    ("POST", r"/api/activos/golden-paths(/vista-stack|/\d+/(comentar|reenviar|cancelar|vincular))?", "activos"),
     ("GET", r"/api/findings(/\d+/events)?", "riesgo"),
     ("GET", r"/api/incidents(/\d+|/stats)?", "operacion"),
 ]

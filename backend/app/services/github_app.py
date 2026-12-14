@@ -72,24 +72,34 @@ def _token(repo: str, permisos: Optional[Dict[str, str]] = None) -> str:
 
 
 def abrir_pr(repo: str, base: str, rama: str, ruta: str, contenido: str, titulo: str, cuerpo: str,
-             exige_privado: bool = False) -> Tuple[int, str, str]:
-    """Un PR que agrega un archivo. Devuelve (número, url, sha del commit). Si algo falla después de crear la rama, la borra."""
+             exige_privado: bool = False, modo: str = "crear") -> Tuple[int, str, str]:
+    """
+    Un PR que agrega (`crear`), reemplaza (`cambiar`) o quita (`borrar`) un archivo. Devuelve (número, url, sha del
+    commit). Si algo falla después de crear la rama, la borra.
+    """
     token = _token(repo)
     if exige_privado and _pedir("GET", f"/repos/{repo}", token).get("private") is not True:
         raise ErrorGitHub(f"{repo} está declarado privado y no lo es: no se escribe nada en él.")
     archivo = urllib.parse.quote(ruta)
     try:
-        _pedir("GET", f"/repos/{repo}/contents/{archivo}?ref={urllib.parse.quote(base, safe='')}", token)
+        previo = _pedir("GET", f"/repos/{repo}/contents/{archivo}?ref={urllib.parse.quote(base, safe='')}", token)
     except ErrorGitHub as exc:
         if exc.estado != 404:
             raise
-    else:
+        previo = None
+    if modo == "crear" and previo is not None:
         raise ErrorGitHub(f"Ya existe {ruta} en {base}: elige otro nombre.", 422)
+    if modo != "crear" and previo is None:
+        raise ErrorGitHub(f"No existe {ruta} en {base}: no hay nada que cambiar.", 404)
     sha = _pedir("GET", f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(base)}", token)["object"]["sha"]
     _pedir("POST", f"/repos/{repo}/git/refs", token, {"ref": f"refs/heads/{rama}", "sha": sha})
     try:
-        commit = _pedir("PUT", f"/repos/{repo}/contents/{archivo}", token, {
-            "message": titulo, "content": base64.b64encode(contenido.encode()).decode(), "branch": rama})
+        if modo == "borrar":
+            commit = _pedir("DELETE", f"/repos/{repo}/contents/{archivo}", token, {"message": titulo, "sha": previo["sha"], "branch": rama})
+        else:
+            commit = _pedir("PUT", f"/repos/{repo}/contents/{archivo}", token, {
+                "message": titulo, "content": base64.b64encode(contenido.encode()).decode(), "branch": rama,
+                **({"sha": previo["sha"]} if previo else {})})
         pr = _pedir("POST", f"/repos/{repo}/pulls", token, {"title": titulo, "head": rama, "base": base, "body": cuerpo})
     except ErrorGitHub:
         try:

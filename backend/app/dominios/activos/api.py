@@ -1,6 +1,7 @@
 """Rutas del dominio Activos (`/api/activos/...`, fase 3 del plan 10)."""
 
-from typing import Optional
+from datetime import date
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -153,7 +154,7 @@ def borrar_servicio(slug: str, usuario: Usuario = requiere("operador")):
 
 
 class Pedido(BaseModel):
-    kind: str = Field(default="complemento", pattern="^(complemento|especial)$")
+    kind: str = Field(default="complemento", pattern="^(complemento|especial|stack|cambio|baja)$")
     path: Optional[str] = Field(default=None, max_length=40)
     project: str = Field(max_length=120)
     name: str = Field(max_length=30)
@@ -162,6 +163,21 @@ class Pedido(BaseModel):
     connection: Optional[str] = Field(default=None, max_length=80)
     reason: str = Field(min_length=5, max_length=500)
     cost_usd: Optional[float] = None
+    manifest: Optional[Dict[str, Any]] = None  # stack y cambio (fase 9.3); lo valida stacks.validar
+    parent_id: Optional[int] = None  # cambio y baja: el stack sobre el que van
+
+
+class VistaStack(BaseModel):
+    path: str = Field(max_length=40)
+    project: str = Field(max_length=120)
+    name: str = Field(max_length=30)
+    manifest: Dict[str, Any]
+    parent_id: Optional[int] = None
+
+
+class Vinculo(BaseModel):
+    pr_number: int
+    file: str = Field(max_length=200)
 
 
 def _exigir_proyecto(usuario: Usuario, proyecto: str) -> None:
@@ -190,6 +206,7 @@ def vista_golden_path(path: str, project: str, name: str, size_gb: Optional[int]
 
 class Comentario(BaseModel):
     comment: Optional[str] = Field(default=None, max_length=2000)
+    until: Optional[date] = None  # al aprobar una especial: hasta cuándo vale la excepción (fase 9.6)
 
 
 class Reenvio(Comentario):
@@ -197,6 +214,7 @@ class Reenvio(Comentario):
     size_gb: Optional[int] = None
     reason: Optional[str] = Field(default=None, min_length=5, max_length=500)
     cost_usd: Optional[float] = None
+    manifest: Optional[Dict[str, Any]] = None
 
 
 def _flujo(accion):
@@ -220,10 +238,20 @@ def pedir_golden_path(body: Pedido, usuario: Usuario = requiere("lector")):
     _con_base()
     _exigir_proyecto(usuario, body.project)
     repo = (golden_paths.proyectos().get(body.project) or {}).get("repo", "")
-    if body.kind == "complemento" and not golden_paths.cliente(repo).configurado():
+    if body.kind in ("complemento", "stack", "cambio", "baja") and not golden_paths.cliente(repo).configurado():
         raise HTTPException(status_code=503, detail="La GitHub App no está configurada.")
     return _flujo(lambda: solicitudes.crear(usuario, body.kind, body.project, body.name, body.reason.strip(), body.path, body.size_gb,
-                                            body.cost_usd, body.tier, body.connection))
+                                            body.cost_usd, body.tier, body.connection, body.manifest, body.parent_id))
+
+
+@router.post("/api/activos/golden-paths/vista-stack")
+def vista_stack(body: VistaStack, usuario: Usuario = requiere("lector")):
+    """
+    Lo que se crearía con un stack nuevo o un cambio (fase 9.3): recursos, costo (y su delta en un cambio), *diff* del
+    manifiesto, guardrails, quién lo aprueba y el Terraform. No escribe nada. Es POST porque el manifiesto es un objeto.
+    """
+    _exigir_proyecto(usuario, body.project)
+    return _flujo(lambda: solicitudes.previsualizar_stack(usuario, body.path, body.project, body.name, body.manifest, body.parent_id))
 
 
 @router.get("/api/activos/golden-paths/{id_}")
@@ -241,8 +269,14 @@ def comentar_solicitud(id_: int, body: Comentario, usuario: Usuario = requiere("
 
 @router.post("/api/activos/golden-paths/{id_}/reenviar")
 def reenviar_solicitud(id_: int, body: Reenvio, usuario: Usuario = requiere("lector")):
-    return _flujo(lambda: solicitudes.reenviar(id_, usuario, body.comment, body.name, body.size_gb, body.reason, body.cost_usd)
-                  and solicitudes.detalle(id_, usuario))
+    return _flujo(lambda: solicitudes.reenviar(id_, usuario, body.comment, body.name, body.size_gb, body.reason, body.cost_usd,
+                                               body.manifest) and solicitudes.detalle(id_, usuario))
+
+
+@router.post("/api/activos/golden-paths/{id_}/vincular")
+def vincular_pr(id_: int, body: Vinculo, usuario: Usuario = requiere("lector")):
+    """Fase 9.6: el PR (y el archivo) con el Terraform de una especial aprobada; el check lo marca fuera de catálogo hasta su vencimiento."""
+    return _flujo(lambda: solicitudes.vincular(id_, usuario, body.pr_number, body.file.strip()))
 
 
 @router.post("/api/activos/golden-paths/{id_}/cancelar")
@@ -255,4 +289,4 @@ def decidir_solicitud(id_: int, accion: str, body: Comentario, usuario: Usuario 
     """aprobar, rechazar, cambios (pedir cambios) o reintentar abrir el PR."""
     if accion not in ("aprobar", "rechazar", "cambios", "reintentar"):
         raise HTTPException(status_code=404, detail="No existe esa acción.")
-    return _flujo(lambda: solicitudes.decidir(id_, usuario, accion, body.comment) and solicitudes.detalle(id_, usuario))
+    return _flujo(lambda: solicitudes.decidir(id_, usuario, accion, body.comment, body.until) and solicitudes.detalle(id_, usuario))

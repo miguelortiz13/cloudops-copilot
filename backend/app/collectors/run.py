@@ -157,6 +157,12 @@ def _conocimiento(ctx: Contexto, session) -> Resultado:
     return conocimiento.recolectar(ctx, session)
 
 
+def _stacks(ctx: Contexto, session) -> Resultado:
+    from app.dominios.activos import stacks
+    cuenta = stacks.verificar()
+    return Resultado(items=sum(cuenta.values()), detail=cuenta)
+
+
 RECOLECTORES: Dict[str, Callable] = {
     "inventory": inventory.recolectar,
     "inventory_aws": inventario_aws,
@@ -178,6 +184,8 @@ RECOLECTORES: Dict[str, Callable] = {
     "weekly": semanal.recolectar,
     # Base de conocimiento de la IA (app/ai/conocimiento.py): reindexa lo que cambió (incidentes resueltos, excepciones).
     "knowledge": _conocimiento,
+    # Ciclo de vida de los stacks pedidos en el panel (fase 9.5): después del inventario y los costos.
+    "stacks": _stacks,
     # Al final: avisa de lo que dejaron los pasos anteriores de esta misma corrida.
     "notify": notify.recolectar,
 }

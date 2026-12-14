@@ -371,6 +371,14 @@ class GoldenPathRequest(Base):
     decided_by: Mapped[Optional[str]] = mapped_column(Unicode(320))
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     auto_approved: Mapped[Optional[bool]] = mapped_column()
+    # Fase 9.2-9.6: stacks (manifiesto JSON), cambio y baja de un stack (parent_id), vencimiento de un ambiente efímero o de
+    # una excepción, el archivo del PR que un equipo vincula a una especial y la verificación con su costo real.
+    manifest: Mapped[Optional[str]] = mapped_column(UnicodeText)
+    parent_id: Mapped[Optional[int]] = mapped_column(index=True)
+    expires_on: Mapped[Optional[date]] = mapped_column(Date)
+    file_path: Mapped[Optional[str]] = mapped_column(String(200))
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    real_cost_usd: Mapped[Optional[float]] = mapped_column(Float)
 
 
 class GoldenPathEvent(Base):
