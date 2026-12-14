@@ -167,8 +167,10 @@ def resumir_serie(serie: Dict[str, float], hoy: date) -> Dict[str, Any]:
       anteriores. La ventana termina ayer porque Cost Management consolida con
       retraso: el dia en curso siempre estaria incompleto.
     - `month_to_date`: lo facturado desde el dia 1 del mes en curso.
-    - `forecast_month`: proyeccion lineal del cierre de mes con el promedio de
-      los ultimos 7 dias. Es una proyeccion, y la respuesta lo declara.
+    - `forecast_month`: proyeccion del cierre de mes con estacionalidad semanal:
+      cada dia que falta vale el promedio de su dia de la semana en las ultimas
+      4 semanas (un fin de semana barato no se proyecta como un lunes). Es una
+      proyeccion, y la respuesta lo declara.
     """
     fin = hoy - timedelta(days=1)
     dias = [fin - timedelta(days=i) for i in range(DAILY_WINDOW_DAYS)][::-1]
@@ -183,7 +185,9 @@ def resumir_serie(serie: Dict[str, float], hoy: date) -> Dict[str, Any]:
     mtd = sum(v for d, v in valores.items() if d >= inicio_mes)
     dias_mes = calendar.monthrange(hoy.year, hoy.month)[1]
     restantes = dias_mes - (hoy.day - 1)
-    promedio_7 = sum(ultimos[-7:]) / 7 if ultimos else 0.0
+    # Promedio por dia de la semana en las ultimas 4 semanas (28 dias, 4 de cada uno).
+    por_dia = [sum(valores[d] for d in dias[-28:] if d.weekday() == w) / 4 for w in range(7)]
+    proyectado = sum(por_dia[(hoy + timedelta(days=i)).weekday()] for i in range(restantes))
 
     delta = None
     if previous_period > 0:
@@ -195,7 +199,7 @@ def resumir_serie(serie: Dict[str, float], hoy: date) -> Dict[str, Any]:
         "delta_percentage": delta,
         "daily_average": _redondear(last_period / PERIOD_DAYS),
         "month_to_date": _redondear(mtd),
-        "forecast_month": _redondear(mtd + promedio_7 * restantes),
+        "forecast_month": _redondear(mtd + proyectado),
         "period_days": PERIOD_DAYS,
         "period_start": dias[-PERIOD_DAYS].isoformat(),
         "period_end": fin.isoformat(),

@@ -226,7 +226,7 @@ export function CostsView() {
       <div className="muted" style={{ fontSize: 12.5 }}>
         {data.message} · {freshness(data.cache_age_seconds)}
         {t.unassigned_charges > 0 && <> · {money(t.unassigned_charges, c)} en cargos que no pertenecen a un recurso (soporte, Marketplace, reservas)</>}
-        {t.forecast_month !== null && <> · La proyección es lineal con el promedio de los últimos 7 días</>}
+        {t.forecast_month !== null && <> · La proyección usa el promedio de cada día de la semana en las últimas 4 semanas</>}
       </div>
     </div>
   );
