@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NAV } from './nav';
 import {
-  ChevronDown, Cloud, Menu, MessageSquare, Monitor, Moon, RefreshCw, Send, Sun, X,
+  ChevronDown, Cloud, LogOut, Menu, MessageSquare, Monitor, Moon, RefreshCw, Send, Sun, X,
 } from 'lucide-react';
-import { USER_INITIALS, USER_NAME, USER_ROLE } from '../lib/config';
+import { APP_NAME, USER_INITIALS, USER_NAME, USER_ROLE } from '../lib/config';
+import { authEnabled, logout } from '../auth';
 import { get, post } from '../lib/api';
 import { Markdown } from '../lib/markdown';
 import type { SyncStatus } from '../lib/types';
@@ -35,7 +36,7 @@ export function Sidebar({ active, mobileOpen, onNavigate }: {
       <div className="brand">
         <div className="brand-mark"><Cloud size={16} /></div>
         <div>
-          <div className="brand-name">CloudOps Copilot</div>
+          <div className="brand-name">{APP_NAME}</div>
           <div className="brand-sub">Operaciones cloud · Azure y AWS</div>
         </div>
       </div>
@@ -112,6 +113,11 @@ function UserCard() {
           {me && !me.auth_enabled ? ' · sin autenticación' : ''}
         </div>
       </div>
+      {authEnabled && (
+        <button className="btn btn-ghost btn-icon salir" onClick={() => void logout()} title="Cerrar sesión" aria-label="Cerrar sesión">
+          <LogOut size={16} />
+        </button>
+      )}
     </div>
   );
 }

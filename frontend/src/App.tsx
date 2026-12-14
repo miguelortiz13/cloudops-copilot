@@ -2,8 +2,10 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Cloud } from 'lucide-react';
 import { authEnabled, initAuth, login, logout } from './auth';
 import { sinPerfil } from './lib/acceso';
+import { APP_NAME } from './lib/config';
 import { AppProvider } from './state/AppContext';
 import { useApp, useRoute } from './state/hooks';
+import { LoginPage } from './components/LoginPage';
 import { AgentDock, AvisoVerComo, Sidebar, SyncDialog, Topbar } from './components/layout';
 import { ETIQUETA, resolver } from './components/nav';
 import { AzureGuard } from './components/AzureGuard';
@@ -53,7 +55,7 @@ function Shell() {
 
   useEffect(() => {
     if (!seccion) return;
-    document.title = `${ETIQUETA[seccion].seccion} · CloudOps Copilot`;
+    document.title = `${ETIQUETA[seccion].seccion} · ${APP_NAME}`;
     window.scrollTo(0, 0);
     // La consola se sintoniza con el dominio: casi siempre es el agente que se quiere.
     const agente = seccion === 'activos/kubernetes' ? 'k8s' : { costos: 'finops', riesgo: 'secops' }[seccion.split('/')[0]] ?? 'inventory';
@@ -61,7 +63,7 @@ function Shell() {
   }, [seccion, setDockAgent]);
 
   if (!seccion || !etiqueta) return null;
-  const trail = ['CloudOps Copilot', etiqueta.dominio, etiqueta.seccion];
+  const trail = [APP_NAME, etiqueta.dominio, etiqueta.seccion];
   if (meLoaded && sinPerfil(me)) return <SinPerfil upn={me?.upn ?? ''} />;
   const permitida = !me?.access?.limited || ve(seccion);
 
@@ -140,27 +142,31 @@ function SinPerfil({ upn }: { upn: string }) {
  * vacío. Sin autenticación configurada arranca directo.
  */
 export default function App() {
-  const [ready, setReady] = useState(!authEnabled);
+  // listo: con sesión; login: sin sesión, se muestra la página de inicio; null: resolviendo.
+  const [estado, setEstado] = useState<'listo' | 'login' | null>(authEnabled ? null : 'listo');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authEnabled) return;
     initAuth()
-      .then((account) => (account ? setReady(true) : login()))
+      .then((account) => setEstado(account ? 'listo' : 'login'))
       .catch((e) => {
         console.error(e);
-        setError('No se pudo iniciar sesión con Microsoft Entra ID.');
+        setError('No se pudo iniciar sesión con Microsoft Entra ID. Vuelve a intentarlo.');
+        setEstado('login');
       });
   }, []);
 
-  if (!ready) {
+  if (estado === 'login') return <LoginPage onLogin={login} error={error} />;
+
+  if (estado !== 'listo') {
     return (
       <div className="center-screen">
         <div className="stack" style={{ alignItems: 'center' }}>
           <div className="brand-mark" style={{ width: 40, height: 40, borderRadius: 10 }}><Cloud size={20} /></div>
-          <div className="page-title" style={{ fontSize: 18 }}>CloudOps Copilot</div>
-          <span className="secondary">{error ?? 'Iniciando sesión con Microsoft Entra ID…'}</span>
-          {error ? <button className="btn btn-primary" onClick={() => login()}>Reintentar</button> : <div className="spinner" />}
+          <div className="page-title" style={{ fontSize: 18 }}>{APP_NAME}</div>
+          <span className="secondary">Comprobando la sesión…</span>
+          <div className="spinner" />
         </div>
       </div>
     );
