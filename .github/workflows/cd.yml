@@ -10,6 +10,10 @@ name: CD
 # - En los PRs la imagen se construye y escanea, pero no se publica ni despliega.
 # - Solo se despliega una imagen firmada (Cosign) con su SBOM atestado.
 # - Los cambios de infraestructura no pasan por aquí: se aplican con Terraform.
+# - Solo se despliega lo que cambió (job `cambios`): un push que toca solo el panel
+#   no reconstruye la imagen, y uno sin migraciones nuevas no arranca el job de
+#   migración. Si cambian API y panel, el panel se publica después del API, pero
+#   se compila en paralelo con la imagen.
 
 on:
   push:
@@ -27,9 +31,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  cambios:
+    name: Qué cambió
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.c.outputs.backend }}
+      frontend: ${{ steps.c.outputs.frontend }}
+      migraciones: ${{ steps.c.outputs.migraciones }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: c
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          # PR: solo se construye y escanea la imagen (el PR ya filtra por backend/**).
+          if [ "$EVENTO" = "pull_request" ]; then
+            printf 'backend=true\nfrontend=false\nmigraciones=false\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # workflow_dispatch, o un push sin commit anterior conocido: todo.
+          if [ "$EVENTO" != "push" ] || ! git cat-file -e "${ANTES}^{commit}" 2>/dev/null; then
+            printf 'backend=true\nfrontend=true\nmigraciones=true\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          archivos=$(git diff --name-only "$ANTES" "$GITHUB_SHA")
+          hay() { grep -qE "$1" <<<"$archivos" && echo true || echo false; }
+          todo=$(hay '^\.github/workflows/cd\.yml$')
+          backend=$(hay '^backend/'); frontend=$(hay '^frontend/'); migraciones=$(hay '^backend/migrations/')
+          [ "$todo" = true ] && backend=true frontend=true migraciones=true
+          printf 'backend=%s\nfrontend=%s\nmigraciones=%s\n' "$backend" "$frontend" "$migraciones" | tee -a "$GITHUB_OUTPUT"
+
   image:
     name: Imagen del API
-    uses: miguelortiz13/github-workflows/.github/workflows/container-build.yml@v0.4.0
+    needs: cambios
+    if: needs.cambios.outputs.backend == 'true'
+    uses: miguelortiz13/github-workflows/.github/workflows/container-build.yml@v0.5.0
     permissions:
       contents: read
       packages: write
@@ -45,7 +82,7 @@ jobs:
     name: Firma y SBOM
     needs: image
     if: needs.image.outputs.ref != ''
-    uses: miguelortiz13/github-workflows/.github/workflows/container-sign.yml@v0.4.0
+    uses: miguelortiz13/github-workflows/.github/workflows/container-sign.yml@v0.5.0
     permissions:
       contents: read
       packages: write
@@ -58,7 +95,9 @@ jobs:
   # Servicios y en los tokens MCP).
   migrate:
     name: Migrar la base
-    needs: [image, sign]
+    needs: [cambios, image, sign]
+    # Sin archivos nuevos en backend/migrations no hay nada que aplicar: se ahorra arrancar el job (~100 s).
+    if: needs.cambios.outputs.migraciones == 'true'
     runs-on: ubuntu-latest
     environment: dev
     permissions:
@@ -86,21 +125,23 @@ jobs:
           ejecucion=$(az rest --method post --url "https://management.azure.com${id}/start?api-version=2024-03-01" \
             --body @plantilla.json --query name -o tsv)
           echo "Ejecución: $ejecucion"
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 180); do
             estado=$(az containerapp job execution show --name "$JOB" --resource-group "$RG" \
               --job-execution-name "$ejecucion" --query properties.status -o tsv)
             case "$estado" in
               Succeeded) echo "Migraciones aplicadas."; exit 0 ;;
               Failed|Stopped|Degraded) echo "::error::La migración terminó en $estado: el API no se despliega."; exit 1 ;;
             esac
-            sleep 15
+            sleep 5
           done
           echo "::error::La migración no terminó en 15 minutos."; exit 1
 
   api:
     name: Desplegar el API en dev
     needs: [image, sign, migrate]
-    uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-container-app.yml@v0.4.0
+    # Imagen firmada, y migración hecha o no necesaria (si falló, no se despliega).
+    if: always() && needs.sign.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.migrate.result)
+    uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-container-app.yml@v0.5.0
     permissions:
       contents: read
       id-token: write
@@ -121,14 +162,17 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-  web:
-    name: Publicar el panel en dev
-    needs: api
-    uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-static-web-app.yml@v0.4.0
+  web-build:
+    name: Compilar el panel
+    needs: cambios
+    if: needs.cambios.outputs.frontend == 'true'
+    uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-static-web-app.yml@v0.5.0
+    # id-token: el job de publicación del workflow reutilizable lo pide aunque aquí se salte.
     permissions:
       contents: read
       id-token: write
     with:
+      mode: build
       environment: dev
       app-name: ${{ vars.STATIC_WEB_APP }}
       resource-group: ${{ vars.RESOURCE_GROUP }}
@@ -140,18 +184,41 @@ jobs:
         VITE_ORG_NAME=${{ vars.ORG_NAME }}
         VITE_LOGIN_TAGLINE=${{ vars.LOGIN_TAGLINE }}
     secrets:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       build-secrets: |
         VITE_API_URL=${{ secrets.VITE_API_URL }}
         VITE_AZURE_AD_CLIENT_ID=${{ secrets.VITE_AZURE_AD_CLIENT_ID }}
         VITE_AZURE_AD_TENANT_ID=${{ secrets.VITE_AZURE_AD_TENANT_ID }}
         VITE_API_SCOPE=${{ secrets.VITE_API_SCOPE }}
 
+  web:
+    name: Publicar el panel en dev
+    needs: [cambios, api, web-build]
+    # Después del API si también cambió (el panel nuevo puede llamar rutas nuevas); nunca si el API falló.
+    if: >-
+      always() && needs.web-build.result == 'success' &&
+      (needs.cambios.outputs.backend != 'true' || needs.api.result == 'success')
+    uses: miguelortiz13/github-workflows/.github/workflows/deploy-azure-static-web-app.yml@v0.5.0
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      mode: publish
+      environment: dev
+      app-name: ${{ vars.STATIC_WEB_APP }}
+      resource-group: ${{ vars.RESOURCE_GROUP }}
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
   smoke:
     name: Prueba de humo
-    needs: web
+    needs: [api, web]
+    # Tras cualquier despliegue, y solo si ninguno falló.
+    if: >-
+      always() && (needs.api.result == 'success' || needs.web.result == 'success') &&
+      !contains(fromJSON('["failure", "cancelled"]'), needs.api.result) &&
+      !contains(fromJSON('["failure", "cancelled"]'), needs.web.result)
     runs-on: ubuntu-latest
     environment: dev
     permissions:

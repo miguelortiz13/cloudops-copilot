@@ -116,12 +116,18 @@ Detalle en [golden paths](modules/golden-paths.md).
 flowchart LR
     PR[Pull request] --> CI[CI: ruff · pytest · eslint · Vitest · build<br/>Playwright · Trivy · pip-audit · npm audit<br/>gitleaks · terraform validate]
     CI --> M{merge a main}
-    M --> IMG[Imagen en GHCR]
-    IMG --> MIG[Migrar la base<br/>job con la imagen nueva]
-    MIG --> API[Nueva revisión del API]
-    API --> JOB[Imagen del job]
-    JOB --> SWA[Panel en la Static Web App]
-    SWA --> SMOKE[Prueba de humo]
+    M --> QC{Qué cambió}
+    QC -->|backend| IMG[Imagen en GHCR<br/>firmada]
+    QC -->|frontend| WB[Compilar el panel]
+    IMG -->|con migraciones nuevas| MIG[Migrar la base<br/>job con la imagen nueva]
+    IMG --> API[Nueva revisión del API<br/>y de los jobs]
+    MIG --> API
+    API --> SWA[Publicar el panel]
+    WB --> SWA
+    API --> SMOKE[Prueba de humo]
+    SWA --> SMOKE
 ```
+
+Solo se despliega lo que cambió: un cambio solo del panel no reconstruye la imagen, y uno sin migraciones nuevas no arranca el job de migración. Si cambian los dos lados, el panel se compila mientras se construye la imagen y se publica después del API.
 
 GitHub Actions entra a Azure por OIDC, sin secretos guardados. La infraestructura se cambia aparte, con `terraform apply` manual ([operación](operations.md#cambios-de-infraestructura)).
