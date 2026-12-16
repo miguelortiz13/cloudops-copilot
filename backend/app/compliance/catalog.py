@@ -101,16 +101,20 @@ _CONTROLES: List[Control] = [
     Control(CIS_K8S, "5.2.6", "Minimize the admission of containers with allowPrivilegeEscalation"),
     Control(CIS_K8S, "5.2.7", "Minimize the admission of root containers"),
     Control(CIS_K8S, "5.2.12", "Minimize the admission of HostPath volumes"),
+    Control(CIS_K8S, "5.4.1", "Prefer using Secrets as files over Secrets as environment variables"),
     Control(ISO, "A.5.9", "Inventario de información y otros activos asociados"),
     Control(ISO, "A.5.12", "Clasificación de la información"),
     Control(ISO, "A.5.14", "Transferencia de información"),
     Control(ISO, "A.5.15", "Control de acceso"),
+    Control(ISO, "A.5.17", "Información de autenticación"),
     Control(ISO, "A.8.2", "Derechos de acceso privilegiado"),
     Control(ISO, "A.8.3", "Restricción del acceso a la información"),
     Control(ISO, "A.8.6", "Gestión de la capacidad"),
     Control(ISO, "A.8.8", "Gestión de vulnerabilidades técnicas"),
     Control(ISO, "A.8.9", "Gestión de la configuración"),
     Control(ISO, "A.8.12", "Prevención de fuga de datos"),
+    Control(ISO, "A.8.14", "Redundancia de las instalaciones de procesamiento de información"),
+    Control(ISO, "A.8.16", "Actividades de monitoreo"),
     Control(ISO, "A.8.20", "Seguridad de las redes"),
     Control(ISO, "A.8.22", "Segregación de redes"),
     Control(ISO, "A.8.24", "Uso de criptografía"),
@@ -323,6 +327,44 @@ REGLAS: Dict[str, Regla] = {
         {ISO: (("A.8.8", "directa"),)},
         ("https://kubernetes.io/releases/",), "kubernetes",
     ),
+    # Scorecards de Kubernetes (agente 1.5.0): operación, además de seguridad.
+    "k8s_probes": Regla(
+        "k8s.workload.no-probes", "reliability", "Contenedor sin readiness o liveness probe", "media",
+        "Definir readinessProbe (cuándo recibe tráfico) y livenessProbe (cuándo reiniciarlo) en cada contenedor.",
+        "Sin readiness, el Service manda tráfico a un pod que todavía arranca o que dejó de responder; sin liveness, "
+        "un proceso colgado sigue vivo para Kubernetes y nadie lo reinicia.",
+        "Algún contenedor (sin contar los init) sin readinessProbe o sin livenessProbe.",
+        {ISO: (("A.8.16", "parcial"),)},
+        ("https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/",), "kubernetes",
+    ),
+    "k8s_secret_env": Regla(
+        "k8s.workload.plaintext-secret-env", "security", "Credencial en claro en una variable de entorno", "alta",
+        "Mover el valor a un Secret (o a Key Vault con el CSI driver) y referenciarlo con secretKeyRef o como archivo.",
+        "El valor queda escrito en el manifiesto: lo ve quien pueda leer el Deployment, queda en el repositorio y en "
+        "el historial de despliegues, y no se puede rotar sin desplegar.",
+        "Variable con nombre de credencial (password, secret, token, api key, connection string…) y valor literal; "
+        "el agente envía solo el nombre, nunca el valor.",
+        {CIS_K8S: (("5.4.1", "parcial"),), ISO: (("A.5.17", "directa"), ("A.8.12", "parcial"))},
+        ("https://kubernetes.io/docs/concepts/configuration/secret/",), "kubernetes",
+    ),
+    "k8s_pdb": Regla(
+        "k8s.workload.no-pdb", "reliability", "Carga con varias réplicas sin PodDisruptionBudget", "media",
+        "Crear un PodDisruptionBudget que elija sus pods (minAvailable o maxUnavailable).",
+        "Sin PDB, vaciar un nodo (actualización del clúster, escalado hacia abajo) puede bajar todas las réplicas "
+        "a la vez y cortar el servicio aunque tenga varias.",
+        "Deployment o StatefulSet con 2 o más réplicas y ningún PodDisruptionBudget de su namespace que elija sus pods.",
+        {ISO: (("A.8.14", "parcial"),)},
+        ("https://kubernetes.io/docs/tasks/run-application/configure-pdb/",), "kubernetes",
+    ),
+    "k8s_hpa": Regla(
+        "k8s.workload.no-autoscaling", "reliability", "Deployment sin autoescalado", "media",
+        "Crear un HorizontalPodAutoscaler (o un ScaledObject de KEDA, que crea uno) con requests de CPU o memoria.",
+        "Con réplicas fijas, un pico de carga se atiende con lo que hay o no se atiende, y fuera del pico se paga "
+        "capacidad ociosa.",
+        "Deployment sin HorizontalPodAutoscaler que lo apunte.",
+        {ISO: (("A.8.6", "parcial"), ("A.8.14", "parcial"))},
+        ("https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/",), "kubernetes",
+    ),
 }
 
 # Nombre de la consulta de SecOpsService que alimenta cada tipo: si la
@@ -334,7 +376,8 @@ CONSULTA_DE_TIPO = {"nsg": "nsgs", "storage": "storage", "keyvault": "keyvaults"
                     "aws_ebs_libre": "ebs", "aws_eip_libre": "eips",
                     # Kubernetes: todas salen de la foto del agente (app/providers/kubernetes).
                     "k8s_privileged": "foto", "k8s_host_ns": "foto", "k8s_host_path": "foto", "k8s_escalation": "foto",
-                    "k8s_root": "foto", "k8s_limits": "foto", "k8s_latest": "foto", "k8s_version": "foto"}
+                    "k8s_root": "foto", "k8s_limits": "foto", "k8s_latest": "foto", "k8s_version": "foto",
+                    "k8s_probes": "foto", "k8s_secret_env": "foto", "k8s_pdb": "foto", "k8s_hpa": "foto"}
 
 POR_ID: Dict[str, Regla] = {r.id: r for r in REGLAS.values()}
 

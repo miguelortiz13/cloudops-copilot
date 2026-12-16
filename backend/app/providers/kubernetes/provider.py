@@ -13,7 +13,7 @@ frescos no se dan de baja sus recursos ni se resuelven sus hallazgos.
 
 import os
 from datetime import datetime
-from typing import Callable, Dict, FrozenSet, List, Optional, Sequence
+from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from app.compliance.catalog import REGLAS
 from app.providers.base import (
@@ -117,7 +117,7 @@ class KubernetesProvider:
 
     def evaluar_reglas(self, cuentas: Sequence[str]) -> ResultadoSeguridad:
         hallazgos: List[Hallazgo] = []
-        sin_evidencia = False
+        sin_evidencia: set = set()
         for nombre, foto in self.fotos().items():
             cuenta = account_uid(nombre)
             if cuenta not in cuentas:
@@ -134,18 +134,21 @@ class KubernetesProvider:
                     continue
                 seg = w.get("security")
                 if seg is None:  # agente anterior a 1.2.0: sin banderas no se puede decir que cumple
-                    sin_evidencia = True
+                    sin_evidencia.update(_REGLA.values())
                     continue
-                for tipo, detalle in self._fallas(seg).items():
+                fallas, faltan = self._fallas(seg, w)
+                sin_evidencia.update(_REGLA[t] for t in faltan)
+                for tipo, detalle in fallas.items():
                     hallazgos.append(Hallazgo(rule_id=_REGLA[tipo], resource_uid=self._uid_carga(cuenta, w),
                                               account_uid=cuenta, severity=REGLAS[tipo].severity_default,
                                               details={"namespace": w["namespace"], "kind": w["kind"], **detalle}))
-        return ResultadoSeguridad(hallazgos=hallazgos,
-                                  reglas_sin_evidencia=frozenset(_REGLA.values()) if sin_evidencia else frozenset())
+        return ResultadoSeguridad(hallazgos=hallazgos, reglas_sin_evidencia=frozenset(sin_evidencia))
 
     @staticmethod
-    def _fallas(seg: Dict) -> Dict[str, Dict]:
+    def _fallas(seg: Dict, w: Dict) -> Tuple[Dict[str, Dict], Set[str]]:
+        """Reglas que la carga no cumple y reglas sin dato (agente anterior a 1.5.0, o sin permiso sobre PDB y HPA)."""
         c = seg.get("containers", [])
+        faltan: Set[str] = set()
 
         def nombres(condicion):
             return [x["name"] for x in c if condicion(x)]
@@ -164,7 +167,29 @@ class KubernetesProvider:
             salida["k8s_host_ns"] = {"shared": compartidos}
         if seg.get("host_path"):
             salida["k8s_host_path"] = {}
-        return salida
+
+        if any("readiness" not in x for x in c):
+            faltan.update(("k8s_probes", "k8s_secret_env"))
+        else:
+            sin_probe = {x["name"]: [p for p in ("readiness", "liveness") if not x[p]] for x in c if not x.get("init")}
+            sin_probe = {n: p for n, p in sin_probe.items() if p}
+            if sin_probe:
+                salida["k8s_probes"] = {"containers": sorted(sin_probe), "missing": sin_probe}
+            en_claro = {x["name"]: x["plain_secret_env"] for x in c if x.get("plain_secret_env")}
+            if en_claro:
+                salida["k8s_secret_env"] = {"containers": sorted(en_claro), "variables": en_claro}
+        replicas = w.get("desired") or 0
+        if w["kind"] in ("Deployment", "StatefulSet") and replicas >= 2:
+            if seg.get("pdb") is None:
+                faltan.add("k8s_pdb")
+            elif not seg["pdb"]:
+                salida["k8s_pdb"] = {"replicas": replicas}
+        if w["kind"] == "Deployment":
+            if seg.get("hpa") is None:
+                faltan.add("k8s_hpa")
+            elif not seg["hpa"]:
+                salida["k8s_hpa"] = {"replicas": replicas}
+        return salida, faltan
 
     def recursos_gestionados(self) -> FrozenSet[str]:
         raise CapacidadNoSoportada("Los estados de Terraform no describen cargas de Kubernetes.")

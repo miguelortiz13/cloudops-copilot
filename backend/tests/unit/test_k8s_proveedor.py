@@ -27,12 +27,12 @@ CUENTA = "kubernetes:cluster/homelab"
 
 def contenedor(nombre, imagen="nginx:1.27", **extra):
     return {"name": nombre, "image": imagen, "limits": True, "privileged": False, "no_escalation": True,
-            "non_root": True, **extra}
+            "non_root": True, "readiness": True, "liveness": True, "plain_secret_env": [], "init": False, **extra}
 
 
 def seguridad(*contenedores, **pod):
     return {"host_network": False, "host_pid": False, "host_ipc": False, "host_path": False,
-            "containers": list(contenedores), **pod}
+            "containers": list(contenedores), "pdb": True, "hpa": True, **pod}
 
 
 def foto(cargas, minutos=3):
@@ -41,8 +41,8 @@ def foto(cargas, minutos=3):
             "nodes": [{"name": "n1", "roles": ["control-plane"]}], "workloads": cargas}
 
 
-def carga(nombre, seg, ns="apps", kind="Deployment"):
-    return {"kind": kind, "namespace": ns, "name": nombre, "desired": 1, "ready": 1, "security": seg}
+def carga(nombre, seg, ns="apps", kind="Deployment", replicas=1):
+    return {"kind": kind, "namespace": ns, "name": nombre, "desired": replicas, "ready": replicas, "security": seg}
 
 
 def proveedor(*fotos_por_cluster, momento=AHORA):
@@ -88,6 +88,35 @@ def test_un_agente_anterior_no_resuelve_hallazgos():
     r = proveedor(("homelab", foto([{"kind": "Deployment", "namespace": "apps", "name": "web", "desired": 1, "ready": 1}])))\
         .evaluar_reglas([CUENTA])
     assert r.hallazgos == [] and "k8s.workload.privileged" in r.reglas_sin_evidencia
+
+
+def test_scorecards_probes_secretos_pdb_y_autoescalado():
+    cargas = [
+        carga("sin-probes", seguridad(contenedor("app", liveness=False), contenedor("init", readiness=False, liveness=False, init=True))),
+        carga("en-claro", seguridad(contenedor("app", plain_secret_env=["DB_PASSWORD"]))),
+        carga("sin-pdb", seguridad(contenedor("app"), pdb=False), replicas=3),
+        carga("sin-pdb-1-replica", seguridad(contenedor("app"), pdb=False)),  # un PDB con una réplica no protege nada
+        carga("sin-hpa", seguridad(contenedor("app"), hpa=False)),
+        carga("bd", seguridad(contenedor("app"), hpa=False), kind="StatefulSet"),  # el autoescalado se pide solo a Deployments
+    ]
+    r = proveedor(("homelab", foto(cargas))).evaluar_reglas([CUENTA])
+    por = {(h.rule_id, h.resource_uid.rsplit("/", 1)[-1]): h for h in r.hallazgos}
+    assert set(por) == {("k8s.workload.no-probes", "sin-probes"), ("k8s.workload.plaintext-secret-env", "en-claro"),
+                        ("k8s.workload.no-pdb", "sin-pdb"), ("k8s.workload.no-autoscaling", "sin-hpa")}
+    assert por[("k8s.workload.no-probes", "sin-probes")].details["missing"] == {"app": ["liveness"]}
+    assert por[("k8s.workload.plaintext-secret-env", "en-claro")].severity == "alta"
+    assert r.reglas_sin_evidencia == frozenset()
+
+
+def test_agente_1_4_o_sin_permiso_deja_sin_evidencia_solo_las_reglas_nuevas():
+    vieja = {"host_network": False, "host_pid": False, "host_ipc": False, "host_path": False,
+             "containers": [{"name": "a", "image": "nginx:1.27", "limits": True, "privileged": True, "no_escalation": True, "non_root": True}]}
+    r = proveedor(("homelab", foto([carga("web", vieja, replicas=2)]))).evaluar_reglas([CUENTA])
+    assert {h.rule_id for h in r.hallazgos} == {"k8s.workload.privileged"}
+    assert r.reglas_sin_evidencia == {"k8s.workload.no-probes", "k8s.workload.plaintext-secret-env",
+                                      "k8s.workload.no-pdb", "k8s.workload.no-autoscaling"}
+    r = proveedor(("homelab", foto([carga("web", seguridad(contenedor("a"), pdb=None, hpa=None), replicas=2)]))).evaluar_reglas([CUENTA])
+    assert r.hallazgos == [] and r.reglas_sin_evidencia == {"k8s.workload.no-pdb", "k8s.workload.no-autoscaling"}
 
 
 @pytest.fixture

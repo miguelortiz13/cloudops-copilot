@@ -153,3 +153,33 @@ def test_un_equipo_ve_solo_los_productos_de_su_alcance():
     _microservicios()
     nombres = {p["name"] for p in catalogo.productos(Alcance(namespaces=frozenset({"lab/crm"})))["items"]}
     assert nombres == {"crm"}
+
+
+def test_scorecard_de_kubernetes_con_las_reglas_de_sus_cargas():
+    """Probes, secretos, PDB, autoescalado e imagen: solo con cargas; lo que el agente no informa queda sin dato."""
+    from app.db.models import CollectorRun
+
+    with db.session_scope() as s:
+        s.add_all([Rule(id=r, capability="reliability", title=r, severity_default="media")
+                   for r in ("k8s.workload.no-probes", "k8s.workload.no-pdb")])
+        s.add_all([Resource(uid=f"{CL}/ns/pagos/deployment/{n}", provider="kubernetes", account_uid=CL, name=n,
+                            native_type="apps/Deployment", tags={}, group_name="pagos", first_seen=AHORA, last_seen=AHORA)
+                   for n in ("api", "worker")])
+        s.flush()
+        s.add_all([Finding(rule_id="k8s.workload.no-probes", resource_uid=f"{CL}/ns/pagos/deployment/worker", account_uid=CL,
+                           severity="media", first_seen=AHORA, last_seen=AHORA),
+                   Finding(rule_id="k8s.workload.no-pdb", resource_uid=f"{CL}/ns/pagos/deployment/api", account_uid=CL,
+                           severity="media", status="aceptado", first_seen=AHORA, last_seen=AHORA),  # riesgo aceptado: cumple
+                   CollectorRun(collector="findings_kubernetes", started_at=AHORA, status="parcial",
+                                detail={"rules_without_evidence": ["k8s.workload.no-autoscaling"]})])
+    ajustes.guardar("riesgo", {"reglas_desactivadas": ["k8s.workload.mutable-image-tag"]})
+    catalogo.guardar({"name": "Pagos", "cluster": "lab", "namespace": "pagos"}, "ana@x")
+    d = catalogo.detalle("pagos")
+    c = controles(d)
+    assert (c["probes"], c["secretos"], c["pdb"], c["hpa"]) == (False, True, True, None) and "imagen" not in c
+    probes = next(x for x in d["checks"] if x["id"] == "probes")
+    assert probes["detail"] == "1 de 2 cargas cumplen (fallan: worker)" and probes["fix"]
+    assert "1.5.0" in next(x for x in d["checks"] if x["id"] == "hpa")["detail"]
+    # Un servicio sin cargas no muestra los controles de Kubernetes.
+    catalogo.guardar({"name": "Solo nube", "project": "pagos-nube"}, "ana@x")
+    assert "probes" not in controles(catalogo.detalle("solo-nube"))
