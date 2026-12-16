@@ -79,6 +79,8 @@ Cada consulta del resumen registra un punto diario en `DATA_DIR/kpi_history` (JS
 
 Un servicio reconoce lo suyo por al menos una vía: la tag `Project` de los recursos de nube (sin distinguir mayúsculas), su clúster y namespace de Kubernetes, o la URL de su chequeo HTTP. La lista propone los proyectos y namespaces que existen y no tienen servicio.
 
+**Controles del puntaje.** Para todos: dueño, repositorio, runbook, % en Terraform, tags completas, sin hallazgos críticos ni altos, SLO en objetivo y sin incidentes críticos abiertos. Si el servicio tiene cargas de Kubernetes, también: probes de readiness y liveness, sin credenciales en claro, PodDisruptionBudget si tiene réplicas, autoescalado e imagen con versión fija. Salen de los hallazgos `k8s.*` de sus cargas: un riesgo aceptado cuenta como cumplido, una regla desactivada en *Ajustes → Riesgo* no se muestra, y si el agente del clúster es anterior a 1.5.0 el control queda "sin dato" y no suma ni resta.
+
 ### Productos y microservicios (plan 15 · A5)
 
 Un servicio puede pertenecer a un **producto** y reunir además lo que lleva su nombre en la tag **`Service`**, sea un recurso de nube o un workload de Kubernetes: un microservicio desplegado en varios namespaces queda junto con su base de datos. Con producto, la tag `Service` solo cuenta dentro de ese producto (`api` hay en muchos).

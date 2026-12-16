@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Añadido en diciembre de 2026
+- **Scorecards de Kubernetes**: cuatro reglas nuevas (credenciales en claro en variables de entorno, sin probes, sin PodDisruptionBudget con réplicas, sin autoescalado) y cinco controles en el puntaje de cada servicio con cargas (los cuatro más imagen con versión fija). Necesita el agente 1.5.0, que agrega lectura de PDB y HPA al ClusterRole y envía solo el nombre de las variables, nunca el valor.
 - **Página de inicio de sesión** con Entra ID y **cerrar sesión** en la tarjeta de usuario; nombre, organización y lema configurables (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE` como variables del repositorio).
 - **Pronóstico de costos con estacionalidad semanal**: el resto del mes se proyecta con el promedio de cada día de la semana de las últimas 4 semanas.
 - **Despliegue privado** (plan 15, A7): `private_network = true` deja SQL, storage y Azure OpenAI solo por endpoint privado, el entorno de Container Apps interno y Front Door Premium con WAF como única entrada; entornos `dev`, `qa` y `prod` con su estado. Aceptado en un qa efímero el 14-dic-2026 (módulos `terraform-modules-iac` v0.6.0 y v0.6.1). `db-bootstrap.sh` abre la base privada solo mientras corre.

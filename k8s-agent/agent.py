@@ -32,7 +32,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterator, List, Optional
 
-AGENT_VERSION = "1.4.0"
+AGENT_VERSION = "1.5.0"
 SCHEMA = 1
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 MAX_EVENTS = 200
@@ -48,6 +48,9 @@ MOTIVOS_GRAVES = {"CrashLoopBackOff", "OOMKilled", "Error", "ImagePullBackOff", 
 # Lo que suele delatar una credencial en un log: el valor se reemplaza por ***.
 _SECRETO = re.compile(r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|authorization)[\"']?\s*[:=]\s*[\"']?)([^\s\"',;]+)")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{8,}")
+# Nombre de variable de entorno que suele llevar una credencial (sin anclas: DB_PASSWORD, STRIPE_API_KEY...).
+_NOMBRE_SECRETO = re.compile(r"(?i)(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
+                             r"connection[_-]?string|conn[_-]?str|credential)")
 _AWS_KEY = re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b")
 
 
@@ -175,7 +178,8 @@ def seguridad(plantilla: Dict) -> Dict:
     """
     Banderas de seguridad de la plantilla de pods de una carga, para las reglas
     del catálogo (docs/plan/08-kubernetes.md, parte 3). Solo banderas: ni
-    comandos, ni variables de entorno, ni rutas montadas.
+    comandos, ni rutas montadas, ni valores de variables de entorno (de una
+    variable con nombre de credencial y valor literal se envía solo el nombre).
     """
     spec = plantilla.get("spec", {})
     pod_sc = spec.get("securityContext") or {}
@@ -191,6 +195,10 @@ def seguridad(plantilla: Dict) -> Dict:
             # Solo un false explícito impide escalar privilegios.
             "no_escalation": sc.get("allowPrivilegeEscalation") is False and not sc.get("privileged"),
             "non_root": sc.get("runAsNonRoot", pod_sc.get("runAsNonRoot")) is True or (usuario is not None and usuario != 0),
+            "readiness": "readinessProbe" in c, "liveness": "livenessProbe" in c,
+            "plain_secret_env": sorted(e["name"] for e in c.get("env") or []
+                                       if e.get("value") and _NOMBRE_SECRETO.search(e.get("name", "")))[:10],
+            "init": c in spec.get("initContainers", []),
         })
     return {"host_network": bool(spec.get("hostNetwork")), "host_pid": bool(spec.get("hostPID")),
             "host_ipc": bool(spec.get("hostIPC")),
@@ -198,7 +206,40 @@ def seguridad(plantilla: Dict) -> Dict:
             "containers": contenedores}
 
 
-def carga(tipo: str, w: Dict) -> Dict:
+def _cubre(selector: Optional[Dict], etiquetas: Dict) -> bool:
+    """Un selector de etiquetas (matchLabels y matchExpressions) elige los pods con estas etiquetas."""
+    if selector is None:
+        return False  # en policy/v1, sin selector no elige nada; {} elige todo el namespace
+    if any(etiquetas.get(k) != v for k, v in (selector.get("matchLabels") or {}).items()):
+        return False
+    for e in selector.get("matchExpressions") or []:
+        valor, op = etiquetas.get(e.get("key")), e.get("operator")
+        if (op == "In" and valor not in (e.get("values") or [])) or (op == "NotIn" and valor in (e.get("values") or [])) \
+                or (op == "Exists" and valor is None) or (op == "DoesNotExist" and valor is not None):
+            return False
+    return True
+
+
+def proteccion(w: Dict, tipo: str, pdbs: Optional[List[Dict]], hpas: Optional[List[Dict]]) -> Dict:
+    """Si la carga tiene PodDisruptionBudget y HorizontalPodAutoscaler; None = sin permiso para leerlos."""
+    ns, etiquetas = w["metadata"]["namespace"], (w.get("spec", {}).get("template", {}).get("metadata", {}).get("labels") or {})
+    return {
+        "pdb": None if pdbs is None else any(p["metadata"]["namespace"] == ns and _cubre(p.get("spec", {}).get("selector"), etiquetas)
+                                             for p in pdbs),
+        "hpa": None if hpas is None else any(h["metadata"]["namespace"] == ns and (h.get("spec", {}).get("scaleTargetRef") or {}).get("kind") == tipo
+                                             and h["spec"]["scaleTargetRef"].get("name") == w["metadata"]["name"] for h in hpas),
+    }
+
+
+def _opcional(k: "Kubernetes", ruta: str) -> Optional[List[Dict]]:
+    """Lista algo que los manifiestos anteriores a 1.5.0 no dejan leer; None si no hay permiso."""
+    try:
+        return list(k.listar(ruta))
+    except (urllib.error.URLError, OSError):
+        return None
+
+
+def carga(tipo: str, w: Dict, pdbs: Optional[List[Dict]] = None, hpas: Optional[List[Dict]] = None) -> Dict:
     spec, estado = w.get("spec", {}), w.get("status", {})
     if tipo == "DaemonSet":
         deseadas, listas = estado.get("desiredNumberScheduled", 0), estado.get("numberReady", 0)
@@ -207,7 +248,7 @@ def carga(tipo: str, w: Dict) -> Dict:
     return {"kind": tipo, "namespace": w["metadata"]["namespace"], "name": w["metadata"]["name"],
             "desired": deseadas, "ready": listas, "created": w["metadata"].get("creationTimestamp"),
             "labels": {k: str(v)[:120] for k, v in (w["metadata"].get("labels") or {}).items() if k in ETIQUETAS},
-            "security": seguridad(spec.get("template", {}))}
+            "security": {**seguridad(spec.get("template", {})), **proteccion(w, tipo, pdbs, hpas)}}
 
 
 def servicio(s: Dict, listos: Dict[str, int]) -> Dict:
@@ -338,6 +379,8 @@ def foto(k: Kubernetes, cluster: str, con_logs: bool = True) -> Dict:
         recientes = despliegues(list(k.listar("/apis/apps/v1/replicasets")), datetime.now(timezone.utc), deployments)
     except (urllib.error.URLError, OSError):  # sin permiso sobre replicasets (manifiestos anteriores a 1.3.0)
         recientes = None
+    pdbs = _opcional(k, "/apis/policy/v1/poddisruptionbudgets")
+    hpas = _opcional(k, "/apis/autoscaling/v2/horizontalpodautoscalers")
     eventos = sorted((evento(e) for e in k.listar("/api/v1/events", fieldSelector="type=Warning")),
                      key=lambda e: e["last"] or "", reverse=True)[:MAX_EVENTS]
     return {
@@ -349,8 +392,8 @@ def foto(k: Kubernetes, cluster: str, con_logs: bool = True) -> Dict:
         "distribution": distribucion(version, nodos),
         "namespaces": sorted(n["metadata"]["name"] for n in k.listar("/api/v1/namespaces")),
         "nodes": [nodo(n) for n in nodos],
-        "workloads": [carga("Deployment", w) for w in deployments]
-                     + [carga(tipo, w) for tipo, ruta in (("StatefulSet", "statefulsets"), ("DaemonSet", "daemonsets"))
+        "workloads": [carga("Deployment", w, pdbs, hpas) for w in deployments]
+                     + [carga(tipo, w, pdbs, hpas) for tipo, ruta in (("StatefulSet", "statefulsets"), ("DaemonSet", "daemonsets"))
                         for w in k.listar(f"/apis/apps/v1/{ruta}")],
         "pods": pods,
         "services": [servicio(s, listos) for s in k.listar("/api/v1/services")],

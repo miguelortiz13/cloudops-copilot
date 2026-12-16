@@ -21,12 +21,20 @@ from app.ai.incidentes import ABIERTOS
 from app.collectors import slo
 from app.core import ajustes
 from app.db import engine as db
-from app.db.models import CostDaily, Finding, Incident, Resource, Service
+from app.db.models import CollectorRun, CostDaily, Finding, Incident, Resource, Service
 from app.providers.kubernetes.provider import SISTEMA_POR_DEFECTO
 
 DIAS = 30
 ACTIVOS = ("abierto", "asumido")
 IAC_MINIMO = 90
+# Scorecards de Kubernetes (agente 1.5.0): control -> (regla, nombre, arreglo). Solo aparecen si el servicio tiene cargas.
+CONTROLES_K8S = (
+    ("probes", "k8s.workload.no-probes", "Probes de readiness y liveness", "Agrega readinessProbe y livenessProbe a sus contenedores."),
+    ("secretos", "k8s.workload.plaintext-secret-env", "Sin credenciales en claro", "Pasa esas variables a un Secret con secretKeyRef."),
+    ("pdb", "k8s.workload.no-pdb", "PodDisruptionBudget si tiene réplicas", "Crea un PodDisruptionBudget que elija sus pods."),
+    ("hpa", "k8s.workload.no-autoscaling", "Autoescalado", "Crea un HorizontalPodAutoscaler para sus Deployments."),
+    ("imagen", "k8s.workload.mutable-image-tag", "Imagen con versión fija", "Usa una etiqueta de versión o el digest, nunca latest."),
+)
 CAMPOS = ("name", "description", "owner", "repo_url", "runbook_url", "check_url", "project", "product", "cluster", "namespace")
 
 
@@ -140,8 +148,13 @@ def _cargar(s) -> Dict[str, Any]:
                 CostDaily.charge_date > hasta - timedelta(days=DIAS), CostDaily.resource_uid.is_not(None))
             .group_by(CostDaily.resource_uid))}
     hallazgos: Dict[str, Counter] = {}
-    for uid, severidad in s.execute(select(Finding.resource_uid, Finding.severity).where(Finding.status.in_(ACTIVOS))):
+    reglas: Dict[str, set] = defaultdict(set)
+    for uid, severidad, regla in s.execute(select(Finding.resource_uid, Finding.severity, Finding.rule_id).where(Finding.status.in_(ACTIVOS))):
         hallazgos.setdefault(uid, Counter())[severidad] += 1
+        reglas[uid].add(regla)
+    # shortcut: la evidencia es de toda la flota (la última corrida), no por clúster; basta mientras haya pocos clústeres.
+    corrida = s.scalars(select(CollectorRun).where(CollectorRun.collector == "findings_kubernetes", CollectorRun.status != "en_curso")
+                        .order_by(CollectorRun.started_at.desc()).limit(1)).first()
     recursos = list(s.scalars(select(Resource).where(Resource.deleted_at.is_(None))))
     por_proyecto: Dict[str, List[Resource]] = defaultdict(list)
     por_espacio: Dict[Tuple[str, Optional[str]], List[Resource]] = defaultdict(list)
@@ -157,7 +170,9 @@ def _cargar(s) -> Dict[str, Any]:
             por_espacio[(r.account_uid, r.group_name)].append(r)
     return {
         "recursos": recursos, "por_proyecto": dict(por_proyecto), "por_espacio": dict(por_espacio), "por_servicio": dict(por_servicio),
-        "gasto": gasto, "hallazgos": hallazgos,
+        "gasto": gasto, "hallazgos": hallazgos, "reglas": dict(reglas),
+        "sin_evidencia_k8s": set((corrida.detail or {}).get("rules_without_evidence") or []) if corrida else set(),
+        "reglas_desactivadas": set(ajustes.seccion("riesgo")["reglas_desactivadas"]),
         "incidentes": list(s.scalars(select(Incident).where(
             Incident.opened_at >= datetime.now(timezone.utc) - timedelta(days=DIAS)).order_by(Incident.opened_at.desc()))),
         "slos": {x["url"]: x for x in slo.estado()["items"]},
@@ -239,6 +254,18 @@ def _evaluar(f: Service, datos: Dict[str, Any], alcance=None) -> Dict[str, Any]:
                  "Agrega su URL en Plataforma → Ajustes → Chequeos HTTP y aquí." if estado_slo is None else "Revisa Operación → SLOs."),
         _control("incidentes", "Sin incidentes críticos abiertos", not criticos, f"{len(criticos)} abiertos", "Atiéndelos en Operación → Incidentes."),
     ]
+    cargas = [r for r in recursos if r.provider == "kubernetes" and (r.native_type or "").startswith("apps/")]
+    if cargas:
+        for id_, regla, nombre, arreglo in CONTROLES_K8S:
+            if regla in datos["reglas_desactivadas"]:
+                continue
+            fallan = sorted(r.name for r in cargas if regla in datos["reglas"].get(r.uid, ()))
+            if regla in datos["sin_evidencia_k8s"]:
+                controles.append(_control(id_, nombre, None, "Sin dato: actualiza el agente del clúster a 1.5.0", arreglo))
+            else:
+                controles.append(_control(id_, nombre, not fallan,
+                                          f"{len(cargas) - len(fallan)} de {len(cargas)} cargas cumplen"
+                                          + (f" (fallan: {', '.join(fallan[:5])})" if fallan else ""), arreglo))
     aplican = [c for c in controles if c["ok"] is not None]
     return {
         "slug": f.slug, **{k: getattr(f, k) for k in CAMPOS}, "updated_by": f.updated_by, "updated_at": f.updated_at.isoformat(),
