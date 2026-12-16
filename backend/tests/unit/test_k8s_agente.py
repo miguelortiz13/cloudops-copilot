@@ -48,7 +48,7 @@ class ApiFalsa:
                        "capacity": {"cpu": "4", "memory": "8000000Ki"}}}],
         "/api/v1/namespaces": [{"metadata": {"name": "default"}}, {"metadata": {"name": "kube-system"}}],
         "/apis/apps/v1/deployments": [{"metadata": {"namespace": "default", "name": "web"},
-                                       "spec": {"replicas": 2, "template": {"spec": {
+                                       "spec": {"replicas": 2, "template": {"metadata": {"labels": {"app": "web"}}, "spec": {
                                            "securityContext": {"runAsUser": 101},
                                            "containers": [{"name": "web", "image": "nginx:latest",
                                                            "securityContext": {"allowPrivilegeEscalation": False},
@@ -56,6 +56,9 @@ class ApiFalsa:
                                            "volumes": [{"name": "h", "hostPath": {"path": "/var/run"}}]}}},
                                        "status": {"readyReplicas": 1}}],
         "/apis/apps/v1/statefulsets": [],
+        "/apis/policy/v1/poddisruptionbudgets": [
+            {"metadata": {"namespace": "default", "name": "web"}, "spec": {"selector": {"matchLabels": {"app": "web"}}}}],
+        "/apis/autoscaling/v2/horizontalpodautoscalers": [],
         "/apis/apps/v1/replicasets": [
             {"metadata": {"namespace": "default", "name": "web-abc", "creationTimestamp": RECIENTE,
                           "annotations": {"deployment.kubernetes.io/revision": "3"},
@@ -125,7 +128,8 @@ def test_la_foto_resume_el_cluster_sin_datos_sensibles():
     assert (web1["reason"], web1["restarts"], web1["ready"], web1["containers"]) == ("CrashLoopBackOff", 12, 0, 1)
     seg = next(w for w in foto["workloads"] if w["name"] == "web")["security"]
     assert seg == {"host_network": False, "host_pid": False, "host_ipc": False, "host_path": True, "containers": [
-        {"name": "web", "image": "nginx:latest", "limits": False, "privileged": False, "no_escalation": True, "non_root": True}]}
+        {"name": "web", "image": "nginx:latest", "limits": False, "privileged": False, "no_escalation": True, "non_root": True,
+         "readiness": False, "liveness": False, "plain_secret_env": [], "init": False}], "pdb": True, "hpa": False}
     assert {s["name"]: s["endpoints"] for s in foto["services"]} == {"web": 1, "huerfano": 0}
     assert ("/api/v1/events", {"fieldSelector": "type=Warning"}) in api.consultas
     # Ni variables de entorno ni el spec completo viajan en la foto.
@@ -515,3 +519,45 @@ def test_de_cada_workload_solo_viajan_las_etiquetas_de_producto_servicio_y_dueno
                        "owner": "ana@contoso.example"}
     assert _etiquetas(enviado) == {"Product": "pos", "Service": "pagos-api", "Owner": "ana@contoso.example"}  # owner gana a team
     assert _etiquetas({"team": "equipo-pagos"}) == {"Owner": "equipo-pagos"}
+
+
+def test_variables_con_credencial_en_claro_viajan_solo_por_nombre():
+    """Scorecards de Kubernetes: el nombre dice que es una credencial; el valor nunca sale del clúster."""
+    plantilla = {"spec": {"containers": [{"name": "api", "readinessProbe": {}, "env": [
+        {"name": "DB_PASSWORD", "value": "hunter2"}, {"name": "STRIPE_API_KEY", "value": "sk_live_x"},
+        {"name": "TOKEN_DESDE_SECRETO", "valueFrom": {"secretKeyRef": {"name": "s", "key": "k"}}},
+        {"name": "LOG_LEVEL", "value": "info"}, {"name": "VACIO_PASSWORD", "value": ""}]}]}}
+    c = agente.seguridad(plantilla)["containers"][0]
+    assert (c["readiness"], c["liveness"], c["plain_secret_env"]) == (True, False, ["DB_PASSWORD", "STRIPE_API_KEY"])
+    assert "hunter2" not in json.dumps(c) and "sk_live" not in json.dumps(c)
+
+
+@pytest.mark.parametrize("selector,cubre", [
+    ({"matchLabels": {"app": "web"}}, True),
+    ({"matchLabels": {"app": "otra"}}, False),
+    ({"matchExpressions": [{"key": "app", "operator": "In", "values": ["web", "api"]}]}, True),
+    ({"matchExpressions": [{"key": "tier", "operator": "Exists"}]}, False),
+    ({}, True),  # policy/v1: {} elige todo el namespace
+    (None, False),
+])
+def test_un_pdb_cubre_la_carga_segun_su_selector(selector, cubre):
+    w = {"metadata": {"namespace": "default", "name": "web"}, "spec": {"template": {"metadata": {"labels": {"app": "web"}}}}}
+    pdb = {"metadata": {"namespace": "default"}, "spec": {"selector": selector} if selector is not None else {}}
+    otro_ns = {"metadata": {"namespace": "otro"}, "spec": {"selector": {}}}
+    hpa = {"metadata": {"namespace": "default"}, "spec": {"scaleTargetRef": {"kind": "Deployment", "name": "web"}}}
+    assert agente.proteccion(w, "Deployment", [pdb, otro_ns], [hpa]) == {"pdb": cubre, "hpa": True}
+    assert agente.proteccion(w, "StatefulSet", [], [hpa]) == {"pdb": False, "hpa": False}
+
+
+def test_sin_permiso_sobre_pdb_y_hpa_la_foto_sale_igual():
+    """Manifiestos anteriores a 1.5.0: sin esos permisos, pdb y hpa quedan en None (sin evidencia)."""
+    import urllib.error
+
+    class SinPermiso(ApiFalsa):
+        def listar(self, ruta, **params):
+            if ruta.startswith(("/apis/policy", "/apis/autoscaling")):
+                raise urllib.error.HTTPError(ruta, 403, "Forbidden", {}, None)
+            return super().listar(ruta, **params)
+
+    seg = next(w for w in agente.foto(SinPermiso(), "homelab")["workloads"] if w["name"] == "web")["security"]
+    assert (seg["pdb"], seg["hpa"]) == (None, None)
