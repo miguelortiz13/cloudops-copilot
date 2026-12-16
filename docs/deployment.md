@@ -116,11 +116,12 @@ La separación es deliberada: la identidad del despliegue continuo solo puede ac
 
 #### Despliegue continuo (GitHub Actions)
 
+0. **Qué cambió**: compara el push con el anterior. `backend/` dispara la imagen y el API; `frontend/`, el panel; `backend/migrations/`, la migración. Un cambio en `cd.yml` o un lanzamiento manual despliega todo.
 1. **Imagen**: se construye y publica en GHCR con la etiqueta del commit (en los PRs, `pr-N`, sin desplegar); se firma con Cosign y lleva su SBOM.
-2. **Migrar la base**: el job del recolector corre con la imagen nueva y `--solo-migrar`; si las migraciones fallan, el API no se despliega.
-3. **API**: `az containerapp update` con esa imagen; espera a que la revisión quede aprovisionada y sana.
-4. **Panel**: se compila con la configuración de Entra ID y la marca (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE`, opcionales) y se publica en la Static Web App.
-5. **Prueba de humo**: health 200, API sin token 401, panel 200 y cabecera CSP presente.
+2. **Migrar la base** (solo con migraciones nuevas): el job del recolector corre con la imagen nueva y `--solo-migrar`; si las migraciones fallan, el API no se despliega.
+3. **API**: `az containerapp update` con esa imagen y los jobs con la misma imagen, en paralelo; espera a que la revisión quede aprovisionada y sana.
+4. **Panel**: se compila desde el inicio, en paralelo con la imagen, con la configuración de Entra ID y la marca (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE`, opcionales); se publica en la Static Web App después del API si también cambió, y nunca si el API falló.
+5. **Prueba de humo**: health 200, API sin token 401, panel 200 y cabecera CSP presente, tras cualquier despliegue.
 
 Se autentica en Azure por OIDC con la identidad `id-cloudops-dev-deploy` ([`cicd.tf`](../infra/terraform/cicd.tf)), sin secretos de larga vida. El ambiente `dev` de GitHub solo acepta despliegues desde `main` y guarda como secretos los IDs de tenant, suscripción e identidad, para que no aparezcan en los logs públicos.
 
