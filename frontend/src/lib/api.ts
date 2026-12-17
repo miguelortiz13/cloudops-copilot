@@ -51,6 +51,11 @@ export function put<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+/** Sube un archivo tal cual (cuerpo binario); los datos que lo acompañan van en la consulta de `path`. */
+export function upload<T>(path: string, file: Blob): Promise<T> {
+  return request<T>(path, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+}
+
 export function del<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' });
 }

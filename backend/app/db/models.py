@@ -469,6 +469,47 @@ class BackupPosture(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Evidence(Base):
+    """
+    Una pieza de evidencia de continuidad (fase 10.3, plan 16): el archivo vive en un contenedor inmutable de la bóveda;
+    aquí, su hash, quién la subió y su última verificación. Nunca se borra ni se cambia: lo nuevo es otra fila.
+    """
+
+    __tablename__ = "evidence"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # El slug y no una FK: la evidencia sigue diciendo de qué servicio era aunque se quite del catálogo.
+    service_slug: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # adjunto | reporte | plan | exportacion
+    filename: Mapped[str] = mapped_column(Unicode(200))
+    content_type: Mapped[str] = mapped_column(String(120))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    container: Mapped[str] = mapped_column(String(63))
+    blob: Mapped[str] = mapped_column(String(300))
+    description: Mapped[Optional[str]] = mapped_column(Unicode(500))
+    retention_years: Mapped[int]
+    uploaded_by: Mapped[str] = mapped_column(Unicode(320))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    verified_ok: Mapped[Optional[bool]]
+
+
+class ContinuityLog(Base):
+    """Bitácora de continuidad (fase 10.3): notas, decisiones, comunicaciones y evidencia, en orden. Solo se agrega."""
+
+    __tablename__ = "continuity_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # El slug y no una FK: la evidencia sigue diciendo de qué servicio era aunque se quite del catálogo.
+    service_slug: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor: Mapped[str] = mapped_column(Unicode(320))
+    kind: Mapped[str] = mapped_column(String(20))  # nota | decision | comunicacion | evidencia | verificacion
+    text: Mapped[str] = mapped_column(UnicodeText)
+    evidence_id: Mapped[Optional[int]] = mapped_column(ForeignKey("evidence.id"))
+
+
 class AccessGrant(Base):
     """Acceso temporal (fase 8.4, plan 13): un perfil extra por horas, que pide una persona y aprueba otra."""
 

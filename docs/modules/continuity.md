@@ -49,6 +49,22 @@ Con el BIA de cada servicio (un recurso es del servicio como en el catálogo: ta
 
 Pendiente: la retención contra la política (`dr.backup.retention-below-policy`) llega con las políticas de retención por nivel; las reglas de pruebas (`dr.test.*`), con 10.4.
 
+## Bóveda de evidencia y bitácora (10.3)
+
+Cada servicio tiene su *Bitácora* en *Continuidad*: la evidencia que lo respalda y lo que se decidió, comunicó o verificó, en orden.
+
+**Evidencia.** Un operador sube un archivo (adjunto, reporte, plan aprobado o exportación; hasta 25 MB). La plataforma:
+- calcula su SHA-256 y lo guarda en la base con quién lo subió y cuándo;
+- lo escribe en un contenedor de Blob Storage con **política de inmutabilidad**: `evidencia-2a` (2 años) o, si el servicio es del sector salud, `evidencia-10a` (10 años). Hasta que venza nadie lo puede borrar ni cambiar;
+- nunca sobrescribe: el nombre del blob lleva el hash y la escritura falla si ya existe. El mismo archivo subido dos veces es el mismo blob con dos registros;
+- deja una entrada en la bitácora.
+
+*Verificar* vuelve a leer el archivo y compara el hash; el resultado queda en la bitácora y en la pieza (*Coincide* o *No coincide*). *Descargar* entrega el archivo siempre como descarga, nunca para abrir en el navegador, y queda en la auditoría. No hay ruta para borrar ni editar evidencia ni bitácora.
+
+**Bitácora.** Entradas de tipo nota, decisión o comunicación (por ejemplo, *se informó al cliente*), más las que agrega la plataforma (evidencia subida, verificaciones). Solo se agregan. La evidencia y la bitácora guardan el slug del servicio, no una referencia: si el servicio se quita del catálogo, siguen diciendo de cuál eran.
+
+**Infraestructura** (`infra/terraform/continuidad.tf`): los dos contenedores con su política por tiempo y el rol *Storage Blob Data Contributor* de la identidad del API solo sobre ellos; `EVIDENCE_ACCOUNT` en el API. Mientras la política no esté bloqueada se puede quitar (y destruir un entorno de prueba); `evidence_lock = true` la bloquea, y eso es **irreversible**: nadie la acorta ni la quita, y la cuenta no se puede borrar mientras haya evidencia vigente. Sin `EVIDENCE_ACCOUNT` (desarrollo), los archivos van a `DATA_DIR/evidencia` y el panel avisa que no son inmutables. Si un contenedor perdió su política, el panel también lo avisa.
+
 ## Estados de un servicio
 
 | Estado | Significa | Cuándo cambia |

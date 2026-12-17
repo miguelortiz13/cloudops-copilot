@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { del, get, post, put } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
 import { useApp } from '../../state/hooks';
+import { Bitacora } from './Bitacora';
 import { leerCsv, tiempo } from './bia';
 import { Card, Empty, ErrorState, Loading, Modal, Notice, PageHeader, StatTile } from '../../components/ui';
 
@@ -185,6 +186,7 @@ export function ContinuityPage() {
   const [importando, setImportando] = useState(false);
   const [quitando, setQuitando] = useState<string | null>(null);
   const [viendo, setViendo] = useState<Item | null>(null);
+  const [bitacora, setBitacora] = useState<Item | null>(null);
   const quitar = async (slug: string) => {
     try {
       await del(`/api/operacion/continuidad/${slug}`);
@@ -242,10 +244,11 @@ export function ContinuityPage() {
                           <span className="badge"><span className={`dot ${ESTADO[i.status].dot}`} aria-hidden="true" />{ESTADO[i.status].label}</span>
                           {i.review_overdue && <span className="sub">BIA sin revisión reciente</span>}
                         </td>
-                        <td>{can('operador') && (
+                        <td>{(
                           <div className="row-actions">
-                            <button className="btn btn-ghost btn-sm" aria-label={`${i.status === 'sin_bia' ? 'Cargar' : 'Editar'} el BIA de ${i.name}`} onClick={() => setEditando(i)}>{i.status === 'sin_bia' ? 'Cargar BIA' : 'Editar'}</button>
-                            {i.status !== 'sin_bia' && (quitando === i.slug
+                            <button className="btn btn-ghost btn-sm" aria-label={`Bitácora de ${i.name}`} onClick={() => setBitacora(i)}>Bitácora</button>
+                            {can('operador') && <button className="btn btn-ghost btn-sm" aria-label={`${i.status === 'sin_bia' ? 'Cargar' : 'Editar'} el BIA de ${i.name}`} onClick={() => setEditando(i)}>{i.status === 'sin_bia' ? 'Cargar BIA' : 'Editar'}</button>}
+                            {can('operador') && i.status !== 'sin_bia' && (quitando === i.slug
                               ? <button className="btn btn-sm" onClick={() => void quitar(i.slug)}>Confirmar</button>
                               : <button className="btn btn-ghost btn-sm" aria-label={`Quitar el BIA de ${i.name}`} onClick={() => setQuitando(i.slug)}>Quitar…</button>)}
                           </div>
@@ -260,6 +263,7 @@ export function ContinuityPage() {
         </div>
       )}
       {editando && <Editar item={editando} onCerrar={() => setEditando(null)} onListo={() => { setEditando(null); toast('BIA guardado'); reload(); }} />}
+      {bitacora && <Bitacora slug={bitacora.slug} nombre={bitacora.name} salud={!!bitacora.health_sector} onCerrar={() => setBitacora(null)} />}
       {viendo && <DetalleRespaldo item={viendo} onCerrar={() => setViendo(null)} />}
       {importando && <Importar onCerrar={() => setImportando(false)} onListo={() => { setImportando(false); toast('BIA importado'); reload(); }} />}
     </>

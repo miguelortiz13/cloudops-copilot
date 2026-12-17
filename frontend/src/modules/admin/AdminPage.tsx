@@ -64,6 +64,10 @@ const ACCION: Record<string, string> = {
   'continuidad.bia': 'Cambió el BIA de un servicio',
   'continuidad.bia.borrar': 'Quitó el BIA de un servicio',
   'continuidad.importar': 'Importó el BIA',
+  'continuidad.bitacora': 'Escribió en la bitácora de continuidad',
+  'evidencia.subir': 'Subió evidencia a la bóveda',
+  'evidencia.descargar': 'Descargó evidencia de la bóveda',
+  'evidencia.verificar': 'Verificó el hash de una evidencia',
 };
 
 const FAMILIAS = [
@@ -74,6 +78,7 @@ const FAMILIAS = [
   { id: 'inventario', label: 'Sincronización' },
   { id: 'teams', label: 'Teams' },
   { id: 'continuidad', label: 'Continuidad' },
+  { id: 'evidencia', label: 'Evidencia' },
 ] as const;
 
 const RECOLECTOR: Record<string, string> = {

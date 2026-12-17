@@ -465,3 +465,9 @@ variable "terraform_principal_type" {
     error_message = "User, ServicePrincipal o Group."
   }
 }
+
+variable "evidence_lock" {
+  description = "Bloquea la política de inmutabilidad de la bóveda de evidencia. Es irreversible: después nadie la acorta ni la quita, y la cuenta no se puede borrar mientras haya evidencia vigente. Activarlo en producción cuando la retención esté decidida."
+  type        = bool
+  default     = false
+}

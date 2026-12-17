@@ -179,6 +179,13 @@ Ver [golden paths](modules/golden-paths.md). Cada solicitud aprobada abre un PR 
 | `GET` | `/api/operacion/continuidad` | Cada servicio con su BIA (nivel, RTO, RPO, MTPD) y su estado: sin BIA, documentado o probado |
 | `PUT` | `/api/operacion/continuidad/{slug}` | Carga o cambia el BIA de un servicio (operador) |
 | `DELETE` | `/api/operacion/continuidad/{slug}` | Quita el BIA de un servicio; el servicio sigue en el catálogo (operador) |
+| `GET` | `/api/operacion/evidencia/estado` | Si la bóveda es inmutable y sus contenedores tienen política; piezas guardadas y fallidas |
+| `GET` | `/api/operacion/evidencia?servicio=` | Evidencia (de un servicio o toda) con su SHA-256, retención y última verificación |
+| `POST` | `/api/operacion/evidencia?tipo=&nombre=&servicio=&descripcion=` | Sube un archivo (cuerpo binario, hasta 25 MB) a la bóveda inmutable (operador) |
+| `GET` | `/api/operacion/evidencia/{id}/archivo` | Descarga la pieza (siempre como adjunto; queda en la auditoría) |
+| `POST` | `/api/operacion/evidencia/{id}/verificar` | Vuelve a leer la pieza y compara su hash (operador) |
+| `GET` | `/api/operacion/bitacora?servicio=` | Bitácora de continuidad, de la más nueva a la más vieja |
+| `POST` | `/api/operacion/bitacora` | Agrega una nota, decisión o comunicación; no se edita ni se borra (operador) |
 | `POST` | `/api/operacion/continuidad/importar` | Importa el BIA por filas; sin `apply`, vista previa; con un error no guarda nada (operador) |
 
 ## Plataforma

@@ -20,3 +20,6 @@ openai = { location = "eastus2", chat_capacity = 100 }
 # cost_export_url               = "https://<cuenta>.blob.core.windows.net/<contenedor>/<prefijo>"
 # cost_export_storage_account_id = "<id de la cuenta de la exportación>"
 # findings_external_sources     = ["defender", "policy"]
+
+# Bóveda de evidencia de continuidad (continuidad.tf): bloquear la inmutabilidad es irreversible; activarlo cuando la retención esté decidida.
+evidence_lock = false
