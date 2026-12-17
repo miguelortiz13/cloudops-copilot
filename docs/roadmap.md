@@ -46,11 +46,35 @@ No avanzan hasta que exista un recurso o se tome una decisión fuera del código
 | Piloto (plan 15, A8) | Un mes de uso con un producto, dos áreas y dos equipos | Se valida después del tenant |
 | Proveedor de Azure DevOps (plan 15, A6) | PRs y checks en Azure DevOps | Construido; **en pausa** por decisión (los repos están en GitHub) |
 | Avisos por correo | Un canal más del motor de avisos | Sin empezar (el enrutamiento por área está hecho) |
-| PR de remediación con bloque `import` | Un hallazgo genera un PR que pasa `terraform plan` sin cambios | Sin empezar; ya no está bloqueado: la GitHub App existe (golden paths) |
+| Scorecards de Kubernetes en los clústeres | Aplicar el agente 1.5.0 (`kubectl apply -k k8s-agent/`) para que las reglas de probes, credenciales, PDB y autoescalado tengan dato | Código hecho (15-dic); falta aplicarlo en cada clúster |
 | Estacionalidad mensual del pronóstico | Hoy semanal | Sin empezar |
 | Diagnóstico de incidentes: lo que resta de la etapa B | Métricas, salud del recurso y despliegues de la nube como herramientas; cola y job si el diagnóstico en el API se pierde | En parte (chequeos HTTP y Azure Monitor ya son fuentes) |
 | Bot de Teams con credencial federada | Volver a aprovisionar el bot sin secreto de cliente | Sin empezar |
 | Inventario de clústeres EKS | Probar el agente en EKS | Espera un clúster EKS |
+
+## Próximo trabajo (propuesto el 16-dic-2026)
+
+### Optimización de los agentes de IA
+
+Medido en Log Analytics (30 días): el chat tarda de 8 a 20 s, hace de 5 a 8 llamadas a herramientas por pregunta (`buscar_recursos` repetida hasta 4 veces) y usa de 13k a 26k tokens de entrada para respuestas de unos 180. Los evals están en 100 % pero no miden eficiencia, y la corrida del 7-dic falló sin cambios de código.
+
+| Tarea | Qué entrega | Estado |
+|---|---|---|
+| Herramientas en paralelo y sin repetir | Las llamadas de un mismo paso corren en paralelo; un resultado idéntico se reutiliza dentro de la pregunta | Sin empezar |
+| Herramientas mejores | `resumen` con conteos por nube, tipo, dueño y servicio; filtros por tag, proyecto y servicio en `buscar_recursos`; resultados sin campos nulos | Sin empezar |
+| Streaming en el chat | La respuesta llega a medida que se genera, con "consultando costos…" mientras trabaja | Sin empezar |
+| Conversación con memoria corta | Los últimos turnos viajan con la pregunta: "¿y de esos, cuáles cuestan más?" funciona | Sin empezar |
+| 👍/👎 en cada respuesta | Guardado con su traza; los 👎 alimentan casos nuevos de eval | Sin empezar |
+| Evals de eficiencia | Latencia, llamadas y tokens por caso con umbrales; cada caso 3 veces; casos de seguimiento, ambigüedad y alcance por equipo | Sin empezar |
+
+### Plataforma DevOps/cloud
+
+| Tarea | Qué entrega | Estado |
+|---|---|---|
+| **Incidentes de servicio y continuidad (DR)** | [Plan 16](plan/16-incidentes-y-continuidad.md): incidentes de serverless, bases de datos y servicios críticos con impacto en el cliente; pruebas de restauración, bitácora, evidencia inmutable y paquete para el auditor | Propuesto; decisiones pendientes |
+| Métricas DORA | Frecuencia de despliegue, lead time, tasa de fallo de cambios y MTTR por equipo y servicio, desde despliegues, PRs e incidentes | Sin empezar |
+| PR de remediación desde un hallazgo | El hallazgo abre un PR con el bloque `import` o la corrección en Terraform, con la GitHub App | Sin empezar |
+| Autoservicio que dispara workflows | Desplegar, crear un servicio o pedir acceso desde un formulario con aprobación | Sin empezar |
 
 ## Hecho desde noviembre
 
