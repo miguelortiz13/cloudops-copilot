@@ -600,7 +600,8 @@ export function servirHallazgos(path: string, base: ManagedFindings = managedFin
   const elegidos = estado === 'todos' ? todos : todos.filter((f) => estados[estado].includes(f.status));
   const pagina = Number(p.get('pagina') ?? 1);
   const por = Number(p.get('por_pagina') ?? 100);
-  const limite = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+  // Fecha fija de las pruebas (e2e/mock-api.ts, AHORA): con la real, el conteo cambiaba solo al acercarse el 31-dic.
+  const limite = new Date(Date.parse('2026-10-10T15:00:00Z') + 14 * 86_400_000).toISOString().slice(0, 10);
   return {
     ...base, items: elegidos.slice((pagina - 1) * por, pagina * por), total: elegidos.length, by_status, page: pagina, per_page: por,
     expiring_soon: todos.filter((f) => f.status === 'aceptado' && f.accepted_until && f.accepted_until.slice(0, 10) <= limite).length,
