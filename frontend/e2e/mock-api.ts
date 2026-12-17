@@ -105,6 +105,29 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/operacion/slos': () => ({ objective_pct: 99.5, window_days: 28, items: [
       { url: 'https://tienda.contoso.example/salud', samples: 4032, failures: 9, availability_pct: 99.777, budget_consumed_pct: 44.6, budget_remaining_pct: 55.4, burn_1h: 0, burn_6h: 0.6, burning: false, met: true },
       { url: 'https://api.contoso.example/health', samples: 4032, failures: 31, availability_pct: 99.231, budget_consumed_pct: 153.8, budget_remaining_pct: -53.8, burn_1h: 33.3, burn_6h: 8.3, burning: true, met: false }] }),
+    // Bóveda de evidencia y bitácora simuladas (plan 16, 10.3).
+    'GET /api/operacion/evidencia/estado': () => ({ immutable: true, account_configured: true, policies: { 'evidencia-2a': true, 'evidencia-10a': true }, pieces: 2, bytes: 912000, failed: 0 }),
+    'GET /api/operacion/evidencia': () => ({ items: [
+      { id: 2, service: 'pagos', kind: 'reporte', filename: 'restauracion-pagos-2026-q4.pdf', content_type: 'application/pdf', size: 845000, sha256: '9f2c4e1ab07d3355c8e0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6', container: 'evidencia-2a', description: 'Prueba guiada del DRP §5.2', retention_years: 2, uploaded_by: 'ana@contoso.example', uploaded_at: '2026-10-08T16:20:00Z', verified_at: '2026-10-10T06:00:00Z', verified_ok: true },
+      { id: 1, service: 'pagos', kind: 'plan', filename: 'drp-pagos-v3.docx', content_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 67000, sha256: '41d8cd98f00b204e9800998ecf8427e0c1a2b3c4d5e6f708192a3b4c5d6e7f80', container: 'evidencia-2a', description: 'Aprobado por el líder DevOps', retention_years: 2, uploaded_by: 'luis@contoso.example', uploaded_at: '2026-10-01T14:00:00Z', verified_at: '2026-10-10T06:00:00Z', verified_ok: true }] }),
+    'GET /api/operacion/bitacora': () => ({ items: [
+      { id: 4, at: '2026-10-08T16:25:00Z', actor: 'ana@contoso.example', kind: 'comunicacion', text: 'Se informó al cliente el resultado de la prueba.', evidence_id: null },
+      { id: 3, at: '2026-10-08T16:20:00Z', actor: 'ana@contoso.example', kind: 'evidencia', text: 'Subió restauracion-pagos-2026-q4.pdf (reporte, 2 años, SHA-256 9f2c4e1ab07d…). Prueba guiada del DRP §5.2', evidence_id: 2 },
+      { id: 2, at: '2026-10-05T09:00:00Z', actor: 'luis@contoso.example', kind: 'decision', text: 'La prueba del trimestre se hace sobre el grupo de pruebas, fuera de horario.', evidence_id: null }] }),
+    'POST /api/operacion/bitacora': () => ({ id: 5 }),
+    // BIA simulado (plan 16, 10.1): servicios ficticios con valores de ejemplo.
+    'GET /api/operacion/continuidad': () => ({
+      summary: { services: 4, with_bia: 3, without_bia: 1, documented_only: 3, tested: 0, review_overdue: 1, health_sector: 1, by_tier: { N1: 2, N2: 1, N3: 0 }, with_notes: 1, backup_issues: 3, unprotected: 1 },
+      items: [
+        { slug: 'pagos', name: 'Pagos', owner: 'pagos@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 60, rpo_minutes: 15, mtpd_minutes: 240, health_sector: false, depends_on: ['base-de-clientes'], bia_ref: 'BIA 2026 §3.1', drp_ref: 'DRP §5.2', reviewed_at: '2026-09-30', review_overdue: false, notes: ['Depende de Base de clientes, que recupera en 4 h: no alcanza su RTO de 1 h.'],
+          backup: { data: 3, protected: 2, issues: 3, rpo_real_minutes: 1800, checked_at: '2026-10-10T06:00:00Z', resources: [
+            { resource_uid: 'azure:/x/vmpagos', name: 'vm-pagos-01', type: 'microsoft.compute/virtualmachines', protected: false, source: null, last_backup_at: null, last_status: null, rpo_real_minutes: null, meets_rpo: null, geo_redundant: null, issues: ['dr_sin_respaldo'] },
+            { resource_uid: 'azure:/x/sqlpagos', name: 'sqldb-pagos', type: 'microsoft.sql/servers/databases', protected: true, source: 'sql_pitr', last_backup_at: null, last_status: null, rpo_real_minutes: 10, meets_rpo: true, geo_redundant: false, issues: ['dr_sin_geo'] },
+            { resource_uid: 'azure:/x/vmbatch', name: 'vm-batch', type: 'microsoft.compute/virtualmachines', protected: true, source: 'azure_backup', last_backup_at: '2026-10-09T09:00:00Z', last_status: 'Completed', rpo_real_minutes: 1800, meets_rpo: false, geo_redundant: null, issues: ['dr_respaldo_viejo'] }] } },
+        { slug: 'historia-clinica', name: 'Historia clínica', owner: 'clinica@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 120, rpo_minutes: 0, mtpd_minutes: 480, health_sector: true, depends_on: [], bia_ref: 'BIA 2026 §3.4', drp_ref: 'DRP §6', reviewed_at: '2026-09-30', review_overdue: false, notes: [] },
+        { slug: 'base-de-clientes', name: 'Base de clientes', owner: null, status: 'documentado', tier: 'N2', rto_minutes: 240, rpo_minutes: 60, mtpd_minutes: null, health_sector: false, depends_on: [], bia_ref: null, drp_ref: null, reviewed_at: null, review_overdue: true, notes: [] },
+        { slug: 'intranet', name: 'Intranet', owner: 'ti@contoso.example', status: 'sin_bia' }],
+      vaults: [{ resource_uid: 'azure:/x/rsv', name: 'rsv-prod', type: 'microsoft.recoveryservices/vaults', immutability: 'Disabled', soft_delete: 'Enabled' }] }),
     'GET /api/activos/servicios': () => ({ items: [], suggested: [{ project: 'Tienda', cluster: null, namespace: null, resources: 6 }] }),
     'GET /api/activos/productos': () => ({ items: [] }),
     'GET /api/inicio/pendientes': () => ({ configured: true, actor: 'ana@contoso.example', items: [

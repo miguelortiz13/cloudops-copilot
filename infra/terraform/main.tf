@@ -144,8 +144,8 @@ module "storage" {
   file_shares               = { (local.data_share) = 1 }
   # Con red privada, solo por endpoint privado (privado.tf).
   public_network_access_enabled = !local.privado
-  # Un contenedor por clúster de Kubernetes (kubernetes.tf).
-  containers = [for c in var.kubernetes_clusters : "k8s-${c}"]
+  # Un contenedor por clúster de Kubernetes (kubernetes.tf) y los de la bóveda de evidencia (continuidad.tf).
+  containers = concat([for c in var.kubernetes_clusters : "k8s-${c}"], keys(local.evidencia))
 }
 
 # ---------------------------------------------------------------------------
@@ -248,6 +248,8 @@ module "api" {
     # Fotos de los agentes de Kubernetes (kubernetes.tf).
     K8S_CLUSTERS         = join(",", sort(var.kubernetes_clusters))
     K8S_SNAPSHOT_ACCOUNT = module.storage.name
+    # Bóveda de evidencia de continuidad (continuidad.tf).
+    EVIDENCE_ACCOUNT = module.storage.name
   })
 }
 

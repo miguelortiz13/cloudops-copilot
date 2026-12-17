@@ -19,6 +19,8 @@ venv/
 backend/data/
 *.xlsx
 *.csv
+# Ejemplos con datos ficticios para la documentación (sí se versionan).
+!docs/ejemplos/*.csv
 
 # --- Node ---
 node_modules/

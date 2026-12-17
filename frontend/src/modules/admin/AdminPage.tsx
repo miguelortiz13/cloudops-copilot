@@ -61,6 +61,13 @@ const ACCION: Record<string, string> = {
   'k8s.logs': 'Leyó los logs de un pod',
   'k8s.reiniciar_cliente': 'Reinició el cliente de Kubernetes',
   'teams.alerta_prueba': 'Envió una alerta de prueba a Teams',
+  'continuidad.bia': 'Cambió el BIA de un servicio',
+  'continuidad.bia.borrar': 'Quitó el BIA de un servicio',
+  'continuidad.importar': 'Importó el BIA',
+  'continuidad.bitacora': 'Escribió en la bitácora de continuidad',
+  'evidencia.subir': 'Subió evidencia a la bóveda',
+  'evidencia.descargar': 'Descargó evidencia de la bóveda',
+  'evidencia.verificar': 'Verificó el hash de una evidencia',
 };
 
 const FAMILIAS = [
@@ -70,6 +77,8 @@ const FAMILIAS = [
   { id: 'k8s', label: 'Kubernetes' },
   { id: 'inventario', label: 'Sincronización' },
   { id: 'teams', label: 'Teams' },
+  { id: 'continuidad', label: 'Continuidad' },
+  { id: 'evidencia', label: 'Evidencia' },
 ] as const;
 
 const RECOLECTOR: Record<string, string> = {

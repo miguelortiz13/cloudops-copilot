@@ -422,6 +422,94 @@ class Service(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ServiceContinuity(Base):
+    """
+    Continuidad de un servicio según el BIA de la empresa (fase 10.1, plan 16): nivel, objetivos de recuperación y de
+    dónde salen. Tabla aparte del servicio: editar el servicio no toca su BIA, y el BIA guarda su propia revisión.
+    """
+
+    __tablename__ = "service_continuity"
+
+    service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"), primary_key=True)
+    tier: Mapped[str] = mapped_column(String(4))  # N1 | N2 | N3
+    rto_minutes: Mapped[int]
+    rpo_minutes: Mapped[int]
+    mtpd_minutes: Mapped[Optional[int]]  # tiempo máximo tolerable de interrupción
+    health_sector: Mapped[bool] = mapped_column(default=False)  # evidencia con retención de 10 años
+    depends_on: Mapped[list[Any]] = mapped_column(default=list)  # slugs de otros servicios del catálogo
+    bia_ref: Mapped[Optional[str]] = mapped_column(Unicode(200))  # sección del BIA de donde salen los valores
+    drp_ref: Mapped[Optional[str]] = mapped_column(Unicode(300))  # procedimiento del DRP (sección o URL)
+    reviewed_at: Mapped[Optional[date]] = mapped_column(Date)  # última revisión del BIA para este servicio
+    updated_by: Mapped[str] = mapped_column(Unicode(320))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BackupPosture(Base):
+    """
+    Postura de respaldo de cada recurso de datos y de cada bóveda (fase 10.2, plan 16), de la última corrida del paso
+    `respaldo`. Se reemplaza entera en cada corrida: la historia está en los hallazgos `dr.*` que abre.
+    """
+
+    __tablename__ = "backup_posture"
+
+    resource_uid: Mapped[str] = mapped_column(String(450), primary_key=True)
+    account_uid: Mapped[str] = mapped_column(String(200), index=True)
+    name: Mapped[Optional[str]] = mapped_column(Unicode(200))
+    native_type: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(8))  # data | vault
+    protected: Mapped[Optional[bool]]
+    source: Mapped[Optional[str]] = mapped_column(String(40))  # azure_backup | sql_pitr | cosmos_continuous | ...
+    last_backup_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[Optional[str]] = mapped_column(String(40))
+    rpo_minutes: Mapped[Optional[int]]  # RPO real que da la protección, si se conoce
+    geo_redundant: Mapped[Optional[bool]]
+    vault: Mapped[Optional[str]] = mapped_column(String(450))
+    policy: Mapped[Optional[str]] = mapped_column(Unicode(200))
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Evidence(Base):
+    """
+    Una pieza de evidencia de continuidad (fase 10.3, plan 16): el archivo vive en un contenedor inmutable de la bóveda;
+    aquí, su hash, quién la subió y su última verificación. Nunca se borra ni se cambia: lo nuevo es otra fila.
+    """
+
+    __tablename__ = "evidence"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # El slug y no una FK: la evidencia sigue diciendo de qué servicio era aunque se quite del catálogo.
+    service_slug: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # adjunto | reporte | plan | exportacion
+    filename: Mapped[str] = mapped_column(Unicode(200))
+    content_type: Mapped[str] = mapped_column(String(120))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    container: Mapped[str] = mapped_column(String(63))
+    blob: Mapped[str] = mapped_column(String(300))
+    description: Mapped[Optional[str]] = mapped_column(Unicode(500))
+    retention_years: Mapped[int]
+    uploaded_by: Mapped[str] = mapped_column(Unicode(320))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    verified_ok: Mapped[Optional[bool]]
+
+
+class ContinuityLog(Base):
+    """Bitácora de continuidad (fase 10.3): notas, decisiones, comunicaciones y evidencia, en orden. Solo se agrega."""
+
+    __tablename__ = "continuity_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # El slug y no una FK: la evidencia sigue diciendo de qué servicio era aunque se quite del catálogo.
+    service_slug: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor: Mapped[str] = mapped_column(Unicode(320))
+    kind: Mapped[str] = mapped_column(String(20))  # nota | decision | comunicacion | evidencia | verificacion
+    text: Mapped[str] = mapped_column(UnicodeText)
+    evidence_id: Mapped[Optional[int]] = mapped_column(ForeignKey("evidence.id"))
+
+
 class AccessGrant(Base):
     """Acceso temporal (fase 8.4, plan 13): un perfil extra por horas, que pide una persona y aprueba otra."""
 

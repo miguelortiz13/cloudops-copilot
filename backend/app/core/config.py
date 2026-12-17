@@ -96,6 +96,9 @@ TFSTATE_ACCOUNT = os.getenv("TFSTATE_ACCOUNT", "").strip()
 # Vacío = la consulta de Cost Management por suscripción de siempre.
 COST_EXPORT_URL = os.getenv("COST_EXPORT_URL", "").strip()
 # Hallazgos de fuentes corporativas (plan 15, A4): "defender", "policy" o ambas separadas por coma. Vacío = solo las reglas propias.
+# Bóveda de evidencia de continuidad (plan 16, 10.3): cuenta con los contenedores inmutables evidencia-2a y evidencia-10a.
+# Sin ella, la evidencia se guarda en DATA_DIR y el panel avisa que no es inmutable (solo para desarrollo).
+EVIDENCE_ACCOUNT = os.getenv("EVIDENCE_ACCOUNT", "").strip()
 HALLAZGOS_EXTERNOS = [f.strip().lower() for f in os.getenv("HALLAZGOS_EXTERNOS", "").split(",") if f.strip()]
 TFSTATE_CONTAINER = os.getenv("TFSTATE_CONTAINER", "tfstate")
 # Admite varias cuentas: "cuenta1,cuenta2/otro-contenedor". Sin contenedor

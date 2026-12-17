@@ -157,6 +157,11 @@ def _conocimiento(ctx: Contexto, session) -> Resultado:
     return conocimiento.recolectar(ctx, session)
 
 
+def _respaldo(ctx: Contexto, session) -> Resultado:
+    from app.dominios.operacion import respaldo
+    return respaldo.recolectar(ctx, session)
+
+
 def _stacks(ctx: Contexto, session) -> Resultado:
     from app.dominios.activos import stacks
     cuenta = stacks.verificar()
@@ -172,6 +177,8 @@ RECOLECTORES: Dict[str, Callable] = {
     "classification": classification.recolectar,
     "costs": costs.recolectar,
     "costs_aws": costos_aws,
+    # Postura de respaldo (fase 10.2, plan 16): antes de hallazgos, que abre las reglas dr.* con ella y el BIA.
+    "respaldo": _respaldo,
     "findings": findings.recolectar,
     "findings_aws": hallazgos_aws,
     "findings_kubernetes": hallazgos_k8s,
