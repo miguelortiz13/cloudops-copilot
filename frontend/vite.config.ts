@@ -13,6 +13,9 @@ export default defineConfig({
     // prueba pase en una máquina y falle en otra.
     env: { TZ: 'America/Bogota' },
     restoreMocks: true,
+    // Por encima de asyncUtilTimeout (5 s, src/test/setup.ts): en un runner lento, una prueba con varias esperas
+    // (paginar 120 filas) se cortaba por el tope de la prueba antes que por el de la espera.
+    testTimeout: 15_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
