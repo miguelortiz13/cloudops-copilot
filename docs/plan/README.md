@@ -21,6 +21,7 @@ Está escrito para leerse por partes. Cada documento se sostiene solo y enlaza c
 | 13 | [Fase 8 · Acceso por área y self-service](13-areas-y-self-service.md) | Perfiles por área con alcance por equipo (también en la IA y el MCP), catálogo de servicios y golden paths por PR para desarrolladores |
 | 14 | [Fase 9 · Solicitudes de infraestructura](14-solicitudes-de-infraestructura.md) | Stacks completos con tiers, cambios y complementos sobre el stack del proyecto, flujo de aprobación con línea de tiempo y módulos compuestos en terraform-modules-iac |
 | 15 | [Adaptación a un ecosistema empresarial solo Azure](15-adaptacion-azure-empresarial.md) | Qué aguanta y qué no con 3.000+ recursos, varias suscripciones y AKS; dependencias del tenant destino y etapas A0–A8 (se trabaja en `develop`); la [consulta al tenant corporativo](15-consulta-tenant-corporativo.md) responde las decisiones abiertas |
+| 16 | [Fase 10 · Incidentes de servicio y continuidad](16-incidentes-y-continuidad.md) | Incidentes de serverless, bases de datos y servicios críticos con impacto en el cliente; recuperación ante desastres con pruebas de restauración, bitácora, evidencia inmutable y cumplimiento |
 
 Decisiones propuestas, registradas como ADR: [0006 Abstracción de proveedores](../adr/0006-abstraccion-de-proveedores.md) · [0007 Almacén de datos y recolectores](../adr/0007-almacen-de-datos-y-recolectores.md) · [0008 FOCUS como modelo de costos](../adr/0008-focus-como-modelo-de-costos.md).
 

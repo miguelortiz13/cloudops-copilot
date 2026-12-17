@@ -65,5 +65,6 @@
 
 - [Hoja de ruta por fases](plan/07-hoja-de-ruta.md)
 - [Adaptación empresarial (plan 15)](plan/15-adaptacion-azure-empresarial.md) y la [consulta al tenant corporativo](plan/15-consulta-tenant-corporativo.md)
+- [Incidentes de servicio y continuidad (plan 16, propuesto)](plan/16-incidentes-y-continuidad.md)
 - [Pendientes e integraciones futuras](roadmap.md)
 - [Changelog](../CHANGELOG.md)
