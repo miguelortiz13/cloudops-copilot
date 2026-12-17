@@ -21,7 +21,7 @@ from app.ai.incidentes import ABIERTOS
 from app.collectors import slo
 from app.core import ajustes
 from app.db import engine as db
-from app.db.models import CollectorRun, CostDaily, Finding, Incident, Resource, Service
+from app.db.models import CollectorRun, CostDaily, Finding, Incident, Resource, Service, ServiceContinuity
 from app.providers.kubernetes.provider import SISTEMA_POR_DEFECTO
 
 DIAS = 30
@@ -108,6 +108,10 @@ def _borrar(slug: str) -> None:
         fila = s.scalar(select(Service).where(Service.slug == slug))
         if fila is None:
             raise NoExiste(slug)
+        # Su BIA se va con él; la FK tiene ON DELETE CASCADE, pero SQLite no la aplica sin PRAGMA.
+        continuidad = s.get(ServiceContinuity, fila.id)
+        if continuidad is not None:
+            s.delete(continuidad)
         s.delete(fila)
 
 

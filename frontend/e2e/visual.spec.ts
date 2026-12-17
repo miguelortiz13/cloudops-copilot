@@ -24,6 +24,7 @@ const VISTAS: [ruta: string, titulo: string, archivo: string][] = [
   ['riesgo/clasificacion', 'Clasificación de activos', 'cumplimiento-activos'],
   ['activos/kubernetes', 'Kubernetes', 'kubernetes'],
   ['operacion/incidentes', 'Incidentes', 'incidentes'],
+  ['operacion/continuidad', 'Continuidad', 'continuidad'],
   ['plataforma/reportes', 'Reportes y automatización', 'reportes'],
   ['plataforma/estado', 'Estado de la plataforma', 'admin-plataforma'],
   ['plataforma/cuentas', 'Cuentas', 'admin-cuentas'],

@@ -105,6 +105,14 @@ function rutas(role: Role): Record<string, Handler> {
     'GET /api/operacion/slos': () => ({ objective_pct: 99.5, window_days: 28, items: [
       { url: 'https://tienda.contoso.example/salud', samples: 4032, failures: 9, availability_pct: 99.777, budget_consumed_pct: 44.6, budget_remaining_pct: 55.4, burn_1h: 0, burn_6h: 0.6, burning: false, met: true },
       { url: 'https://api.contoso.example/health', samples: 4032, failures: 31, availability_pct: 99.231, budget_consumed_pct: 153.8, budget_remaining_pct: -53.8, burn_1h: 33.3, burn_6h: 8.3, burning: true, met: false }] }),
+    // BIA simulado (plan 16, 10.1): servicios ficticios con valores de ejemplo.
+    'GET /api/operacion/continuidad': () => ({
+      summary: { services: 4, with_bia: 3, without_bia: 1, documented_only: 3, tested: 0, review_overdue: 1, health_sector: 1, by_tier: { N1: 2, N2: 1, N3: 0 }, with_notes: 1 },
+      items: [
+        { slug: 'pagos', name: 'Pagos', owner: 'pagos@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 60, rpo_minutes: 15, mtpd_minutes: 240, health_sector: false, depends_on: ['base-de-clientes'], bia_ref: 'BIA 2026 §3.1', drp_ref: 'DRP §5.2', reviewed_at: '2026-09-30', review_overdue: false, notes: ['Depende de Base de clientes, que recupera en 4 h: no alcanza su RTO de 1 h.'] },
+        { slug: 'historia-clinica', name: 'Historia clínica', owner: 'clinica@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 120, rpo_minutes: 0, mtpd_minutes: 480, health_sector: true, depends_on: [], bia_ref: 'BIA 2026 §3.4', drp_ref: 'DRP §6', reviewed_at: '2026-09-30', review_overdue: false, notes: [] },
+        { slug: 'base-de-clientes', name: 'Base de clientes', owner: null, status: 'documentado', tier: 'N2', rto_minutes: 240, rpo_minutes: 60, mtpd_minutes: null, health_sector: false, depends_on: [], bia_ref: null, drp_ref: null, reviewed_at: null, review_overdue: true, notes: [] },
+        { slug: 'intranet', name: 'Intranet', owner: 'ti@contoso.example', status: 'sin_bia' }] }),
     'GET /api/activos/servicios': () => ({ items: [], suggested: [{ project: 'Tienda', cluster: null, namespace: null, resources: 6 }] }),
     'GET /api/activos/productos': () => ({ items: [] }),
     'GET /api/inicio/pendientes': () => ({ configured: true, actor: 'ana@contoso.example', items: [

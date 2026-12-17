@@ -27,6 +27,7 @@ const AccesosPage = lazy(() => import('./modules/admin/AccesosPage').then((m) =>
 const PedirAccesoSinPerfil = lazy(() => import('./modules/admin/AccesosPage').then((m) => ({ default: m.PedirAccesoSinPerfil })));
 const AdminPage = lazy(() => import('./modules/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
 const SilencesPage = lazy(() => import('./modules/incidents/SilencesView').then((m) => ({ default: m.SilencesPage })));
+const ContinuityPage = lazy(() => import('./modules/continuity/ContinuityPage').then((m) => ({ default: m.ContinuityPage })));
 const ServicesPage = lazy(() => import('./modules/assets/ServicesPage').then((m) => ({ default: m.ServicesPage })));
 const SlosPage = lazy(() => import('./modules/incidents/SlosPage').then((m) => ({ default: m.SlosPage })));
 const NotificationsPage = lazy(() => import('./modules/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
@@ -100,6 +101,7 @@ function Shell() {
             {seccion === 'operacion/silencios' && <SilencesPage />}
             {seccion === 'operacion/avisos' && <NotificationsPage />}
             {seccion === 'operacion/slos' && <SlosPage />}
+            {seccion === 'operacion/continuidad' && <ContinuityPage />}
             {seccion === 'plataforma/reportes' && <ReportsPage onSync={() => setSyncOpen(true)} />}
             {seccion === 'plataforma/ajustes' && <SettingsPage onGo={navigate} />}
             {seccion === 'plataforma/ia' && <AiPage />}

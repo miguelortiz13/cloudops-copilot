@@ -22,6 +22,7 @@ const SECCIONES: [ruta: string, titulo: string, migas: string][] = [
   ['operacion/silencios', 'Silencios', 'Operación'],
   ['operacion/avisos', 'Avisos', 'Operación'],
   ['operacion/slos', 'SLOs', 'Operación'],
+  ['operacion/continuidad', 'Continuidad', 'Operación'],
   ['plataforma/reportes', 'Reportes y automatización', 'Plataforma'],
   ['plataforma/ajustes', 'Ajustes', 'Plataforma'],
   ['plataforma/ia', 'IA', 'Plataforma'],

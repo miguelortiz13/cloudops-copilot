@@ -48,6 +48,7 @@
 - [Avisos y reportes](modules/notifications-reports.md)
 - [Agentes de IA](modules/ai-agents.md)
 - [Incidentes (diagnóstico con IA)](modules/incidents.md)
+- [Continuidad y recuperación ante desastres](modules/continuity.md)
 - [Kubernetes](modules/kubernetes-sre.md)
 - [Pipeline de inventario](modules/inventory-pipeline.md)
 

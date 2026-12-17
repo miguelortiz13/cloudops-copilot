@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Añadido en diciembre de 2026
+- **Continuidad: BIA por servicio** (plan 16, 10.1): *Operación → Continuidad* con nivel, RTO, RPO y MTPD de cada servicio, referencias al BIA y al DRP, aviso de dependencias más lentas que el RTO, revisión anual y la brecha *documentado, no probado*. Importación del BIA por CSV con vista previa, todo o nada. Migración `0020`.
 - **Scorecards de Kubernetes**: cuatro reglas nuevas (credenciales en claro en variables de entorno, sin probes, sin PodDisruptionBudget con réplicas, sin autoescalado) y cinco controles en el puntaje de cada servicio con cargas (los cuatro más imagen con versión fija). Necesita el agente 1.5.0, que agrega lectura de PDB y HPA al ClusterRole y envía solo el nombre de las variables, nunca el valor.
 - **Página de inicio de sesión** con Entra ID y **cerrar sesión** en la tarjeta de usuario; nombre, organización y lema configurables (`APP_NAME`, `ORG_NAME`, `LOGIN_TAGLINE` como variables del repositorio).
 - **Pronóstico de costos con estacionalidad semanal**: el resto del mes se proyecta con el promedio de cada día de la semana de las últimas 4 semanas.
@@ -14,7 +15,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - **Adaptación empresarial** (plan 15, A0–A6): costos desde exportaciones FOCUS (`COST_EXPORT_URL`), Defender for Cloud y Azure Policy como hallazgos, Azure Monitor como fuente de incidentes, pool de la base acotado, Azure Repos como destino de los PRs (en pausa) y la [consulta al tenant corporativo](docs/plan/15-consulta-tenant-corporativo.md).
 - **Solicitudes de infraestructura** (plan 14): stacks completos con niveles, vista previa de costo, aprobación por cupo, cambios, bajas, efímeros, adopción y verificación diaria (paso `stacks`); probado con un stack real de punta a punta.
 - **Acceso por área y self-service** (plan 13): perfiles por área y alcance por equipo en panel, chat y MCP; "ver como"; acceso temporal; revisión trimestral de accesos; catálogo de servicios y scorecards; golden paths por PR con el check `cloudops/guardrails`; canales de avisos por área.
-- Migraciones `0010` a `0019`.
+- Migraciones `0010` a `0020`.
 
 ### Añadido en noviembre de 2026
 - **Dominios** (plan 10): el panel en Inicio, Activos, Costos, Riesgo, Operación y Plataforma, con ficha única de recurso y *Plataforma → Ajustes* con historial.

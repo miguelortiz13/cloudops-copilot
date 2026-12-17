@@ -422,6 +422,28 @@ class Service(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ServiceContinuity(Base):
+    """
+    Continuidad de un servicio según el BIA de la empresa (fase 10.1, plan 16): nivel, objetivos de recuperación y de
+    dónde salen. Tabla aparte del servicio: editar el servicio no toca su BIA, y el BIA guarda su propia revisión.
+    """
+
+    __tablename__ = "service_continuity"
+
+    service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"), primary_key=True)
+    tier: Mapped[str] = mapped_column(String(4))  # N1 | N2 | N3
+    rto_minutes: Mapped[int]
+    rpo_minutes: Mapped[int]
+    mtpd_minutes: Mapped[Optional[int]]  # tiempo máximo tolerable de interrupción
+    health_sector: Mapped[bool] = mapped_column(default=False)  # evidencia con retención de 10 años
+    depends_on: Mapped[list[Any]] = mapped_column(default=list)  # slugs de otros servicios del catálogo
+    bia_ref: Mapped[Optional[str]] = mapped_column(Unicode(200))  # sección del BIA de donde salen los valores
+    drp_ref: Mapped[Optional[str]] = mapped_column(Unicode(300))  # procedimiento del DRP (sección o URL)
+    reviewed_at: Mapped[Optional[date]] = mapped_column(Date)  # última revisión del BIA para este servicio
+    updated_by: Mapped[str] = mapped_column(Unicode(320))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AccessGrant(Base):
     """Acceso temporal (fase 8.4, plan 13): un perfil extra por horas, que pide una persona y aprueba otra."""
 
