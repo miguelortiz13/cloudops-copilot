@@ -1,6 +1,8 @@
 # 16. Fase 10 · Incidentes de servicio y continuidad (recuperación ante desastres)
 
-> Estado: **propuesto** (16-dic-2026). Nada implementado todavía; las preguntas de la sección *Decisiones* se responden antes de empezar la 10.1.
+> Estado: **propuesto, con decisiones tomadas** (16-dic-2026). Nada implementado todavía. Se empieza por la recuperación ante desastres (10.1 a 10.6) porque es lo que hoy no existe en la práctica.
+
+**Punto de partida de la empresa.** Hay un análisis de impacto al negocio (BIA), un plan de continuidad (BCP) y un plan técnico de recuperación (DRP), pero **solo como documentación**: nada se ha probado, ejecutado ni respaldado con evidencia. El trabajo del módulo no es reescribir esos documentos sino **volverlos operables**: cada valor del BIA se convierte en un objetivo medido, cada procedimiento del DRP en una prueba ejecutada, y cada prueba en evidencia que se puede mostrar.
 
 Un módulo único para lo que afecta al cliente y para demostrar que la empresa puede recuperarse:
 
@@ -26,7 +28,9 @@ Un módulo único para lo que afecta al cliente y para demostrar que la empresa 
 - **La evidencia no se puede editar.** Se guarda en un contenedor con política de inmutabilidad (WORM) y con su hash en la base; corregir algo es agregar una nota, nunca reemplazar.
 - **Un nivel por servicio decide todo**: severidad de sus incidentes, frecuencia de pruebas, RTO/RPO exigidos y qué reglas le aplican.
 
-## Niveles de criticidad (propuesta)
+## Niveles de criticidad: del BIA de la empresa
+
+Los niveles, RTO y RPO **salen del BIA**, no de la plataforma: al registrar cada servicio del catálogo se cargan su nivel, RTO, RPO, MTPD (tiempo máximo tolerable de interrupción) y la referencia a la sección del BIA y del DRP de donde vienen. La tabla siguiente es solo el valor por defecto para un servicio que el BIA no cubra, y queda marcado como *sin BIA*.
 
 | Nivel | Ejemplo | Severidad mínima de su incidente | RTO / RPO objetivo | Prueba de restauración | Exigencias |
 |---|---|---|---|---|---|
@@ -34,7 +38,14 @@ Un módulo único para lo que afecta al cliente y para demostrar que la empresa 
 | **N2 · Alto** | Interno, afecta operación | Alta | ≤ 4 h / ≤ 1 h | Semestral | Respaldo, alertas base, runbook, plan DR |
 | **N3 · Medio** | Apoyo, reconstruible | Media | ≤ 24 h / ≤ 24 h | Anual o guiada | Respaldo o reconstrucción documentada |
 
-Los valores son configurables en *Plataforma → Ajustes*; la tabla es el valor inicial.
+Los valores son configurables en *Plataforma → Ajustes*.
+
+**Brecha documentado contra probado.** La primera vista del módulo muestra, por servicio:
+- qué dice el BIA (RTO y RPO objetivo);
+- qué hay de verdad (respaldo detectado, RPO real según el último respaldo);
+- qué se ha demostrado (última prueba y su RTO/RPO alcanzado).
+
+Al empezar, casi todo estará en *documentado, no probado*. El indicador del módulo es cuánto de eso pasa a *probado con evidencia* cada trimestre.
 
 ## Parte A · Incidentes de servicio
 
@@ -141,7 +152,7 @@ Cuando un incidente termina en una restauración real, se registra desde el inci
 
 ## Parte C · Evidencia, auditoría y cumplimiento
 
-- **Bóveda de evidencia.** Un contenedor de storage con **política de inmutabilidad** (retención configurable; por ejemplo, 7 años) recibe todo:
+- **Bóveda de evidencia.** Contenedores de storage con **política de inmutabilidad**: **2 años** por defecto y **10 años** para los servicios del sector salud (marcados en el catálogo). Reciben todo:
   - archivos adjuntos, salidas de validación y capturas;
   - el reporte de cada prueba;
   - los planes aprobados.
@@ -156,10 +167,21 @@ Cuando un incidente termina en una restauración real, se registra desde el inci
   | ISO 27001 A.5.30 · preparación de las TIC para la continuidad | Pruebas con RTO/RPO medidos, calendario al día |
   | ISO 27001 A.8.13 · respaldo de la información | Matriz de respaldo, reglas `dr.backup.*` |
   | ISO 27001 A.8.14 · redundancia | `dr.no-geo-redundancy`, réplicas |
-  | ISO 22301 cláusula 8.5 (ejercicios y pruebas) | Pruebas y su bitácora (marco opcional) |
-  | SOC 2 A1.2 / A1.3 (disponibilidad y recuperación) | Lo mismo, si la empresa lo exige |
+  | **ISO 22301** 8.2.2 · análisis de impacto al negocio | BIA cargado por servicio, con su revisión anual |
+  | **ISO 22301** 8.3 · estrategias y soluciones | Estrategia de recuperación por servicio y postura de respaldo |
+  | **ISO 22301** 8.4 · planes de continuidad | Planes DR aprobados y vigentes, desde el DRP |
+  | **ISO 22301** 8.5 · programa de ejercicios | Calendario, pruebas ejecutadas y su bitácora |
+  | **ISO 22301** 9.1 · seguimiento y medición | RTO/RPO alcanzados contra el objetivo; brecha documentado contra probado |
+  | **ISO 22301** 10.1 · no conformidad y acción correctiva | Acciones de seguimiento de las pruebas fallidas, con cierre y evidencia |
+  | **SOC 2** A1.2 · respaldo e infraestructura de recuperación | Matriz de respaldo y reglas `dr.*` |
+  | **SOC 2** A1.3 · pruebas del plan de recuperación | Pruebas con RTO/RPO medidos |
+  | **SOC 2** CC7.4 / CC7.5 · respuesta y recuperación de incidentes | Incidentes con comunicación, restauraciones reales y post-mortem |
+  | **SOC 2** CC9.1 · mitigación de riesgos de disrupción | Planes aprobados y estado de las reglas |
+
+  ISO 27001 es la base; ISO 22301 y SOC 2 se muestran como marcos propios en *Cumplimiento*, con el mismo tablero de controles que hoy tienen CIS e ISO 27001.
 
 - **Cumplimiento de los recursos ante políticas**: se suma a lo que ya existe (reglas propias, Azure Policy y Defender como hallazgos, excepciones). Las políticas de respaldo de la empresa (por ejemplo, "toda base N1 con LTR de 12 meses") se escriben como reglas con parámetros en *Ajustes*, no como código.
+- **Sin acceso directo para auditores ni clientes.** Nadie externo entra a la plataforma: todo sale como exportación generada por un usuario interno, y la exportación misma queda en la bitácora (quién, cuándo, para quién).
 - **Paquete para el auditor.** Exporta un periodo (por ejemplo, el año) como un PDF índice más un ZIP con:
   - planes vigentes;
   - pruebas con su evidencia y hashes;
@@ -178,6 +200,10 @@ Cuando un incidente termina en una restauración real, se registra desde el inci
   - al área de plataforma: prueba por vencer, vencida o fallida, y respaldo atrasado de un N1;
   - al área de cumplimiento: plan por vencer y paquete del trimestre listo.
 - **Reporte trimestral de continuidad**, en PDF como el mensual: cobertura de respaldo, pruebas hechas contra programadas, RTO/RPO alcanzados y acciones abiertas.
+- **Informe para el cliente, a pedido.** La comunicación con clientes se queda en la **bitácora interna** de cada incidente y prueba. Cuando un cliente pide un informe (de un incidente, de las pruebas de restauración de un periodo o del estado de continuidad de los servicios que usa), el agente lo genera:
+  - desde la bitácora y la evidencia, citando cada dato;
+  - solo con los servicios de ese cliente, sin datos de otros clientes ni detalles internos (nombres de recursos, IPs, personas);
+  - en PDF, para que una persona lo revise y lo envíe; la plataforma no lo envía sola.
 - **IA**:
   - redacta el reporte de la prueba a partir de su bitácora;
   - revisa un plan DR contra el inventario (dependencias que faltan, recursos sin respaldo);
@@ -187,33 +213,37 @@ Cuando un incidente termina en una restauración real, se registra desde el inci
 
 | # | Entrega | Aceptación |
 |---|---|---|
-| 10.1 | **Nivel y dependencias en el catálogo**; incidente con servicio, recurso, impacto y severidad mínima por nivel | Una alerta media sobre la base de un servicio N1 abre un incidente crítico con el radio de impacto |
-| 10.2 | **Fuentes**: Service Health y Resource Health; tiempos de atención con escalamiento | Una caída simulada de Resource Health abre, avisa y escala al vencer su SLA |
-| 10.3 | **Diagnóstico PaaS**: `metricas_recurso`, `salud_recurso`, `cambios_nube`, `fallas_aplicacion`; casos en la suite de evals | El diagnóstico de una Function con errores cita el despliegue que los causó |
-| 10.4 | **Alertas base** por golden path y control en el scorecard | Un servicio N1 sin alertas base falla su scorecard; el PR las agrega |
-| 10.5 | **Postura de respaldo** (paso `respaldo`) y reglas `dr.*` | La matriz muestra el último respaldo real de cada base; una sin respaldo abre su hallazgo |
-| 10.6 | **Planes DR** con aprobación y vencimiento, y **pruebas guiadas** con bitácora y acciones | Una prueba guiada se programa, se ejecuta con evidencia y no cierra con acciones abiertas |
-| 10.7 | **Bóveda de evidencia** inmutable con hashes y **paquete para el auditor** | El paquete de un trimestre se descarga y cada hash coincide |
-| 10.8 | **Pruebas automáticas** de SQL y storage por workflow, con RTO/RPO medidos | Una prueba trimestral restaura una base en un grupo aislado, valida, mide y borra todo |
-| 10.9 | **Continuidad en el panel**, reporte trimestral, avisos e IA | El reporte del trimestre sale solo y el chat responde qué pruebas vencen |
+Primero DR, porque es lo que hoy no existe en la práctica; después incidentes, que ya funcionan para Kubernetes y se amplían.
 
-10.1 a 10.4 mejoran incidentes y se pueden usar solas; 10.5 a 10.9 construyen DR. Cada entrega lleva pruebas y documentación como las fases anteriores.
+| # | Entrega | Aceptación |
+|---|---|---|
+| 10.1 | **BIA en el catálogo**: nivel, RTO, RPO, MTPD, dependencias y referencia al BIA y al DRP por servicio; vista de **brecha documentado contra probado** | Cada servicio crítico del BIA aparece con su objetivo y en *documentado, no probado* |
+| 10.2 | **Postura de respaldo** (paso `respaldo`) y reglas `dr.*` | La matriz muestra el último respaldo real de cada base; una sin respaldo abre su hallazgo |
+| 10.3 | **Bóveda de evidencia** inmutable (2 y 10 años) con hashes, y **bitácora** | Una pieza subida no se puede borrar ni cambiar, y su hash se verifica |
+| 10.4 | **Planes DR** desde el DRP, con aprobación y vencimiento, y **pruebas guiadas** con bitácora y acciones de seguimiento | La primera prueba guiada de un servicio crítico se ejecuta con evidencia y no cierra con acciones abiertas |
+| 10.5 | **Pruebas automáticas** de SQL y storage por workflow en la suscripción o el grupo de pruebas, aprobadas por el líder DevOps o el administrador cloud, con RTO/RPO medidos | Una prueba restaura una base en el destino aislado, valida, mide y borra todo |
+| 10.6 | **Cumplimiento y reportes**: mapeo ISO 27001, ISO 22301 y SOC 2; paquete para el auditor; informe para el cliente generado por el agente; reporte trimestral | El paquete del trimestre se descarga con hashes válidos, y el informe para un cliente sale sin datos de otros clientes |
+| 10.7 | **Incidente por servicio**: servicio, recurso, impacto, severidad mínima por nivel y radio de impacto | Una alerta media sobre la base de un servicio crítico abre un incidente crítico con los servicios afectados |
+| 10.8 | **Fuentes** Service Health y Resource Health; tiempos de atención con escalamiento; **alertas base** por golden path | Una caída simulada de Resource Health abre, avisa y escala al vencer su tiempo |
+| 10.9 | **Diagnóstico PaaS**: `metricas_recurso`, `salud_recurso`, `cambios_nube`, `fallas_aplicacion`; casos en la suite de evals | El diagnóstico de una Function con errores cita el despliegue que los causó |
+
+Cada entrega lleva pruebas y documentación como las fases anteriores.
 
 ## Costo
 
 - **Lectura** (postura, fuentes, diagnóstico): USD 0, son APIs de lectura.
-- **Bóveda de evidencia**: centavos (GB en storage con inmutabilidad).
+- **Bóveda de evidencia**: centavos, también con 10 años de retención (GB en storage con inmutabilidad).
 - **Pruebas automáticas**: lo que cueste el recurso restaurado mientras vive (una SQL serverless de prueba, minutos u horas) más el almacenamiento temporal. Con borrado automático y un tope por prueba en *Ajustes*, se estiman de USD 0,10 a 2 por prueba.
 - Las alertas base las paga el proyecto dueño: unos centavos por regla al mes.
 
-## Decisiones (pendientes)
+## Decisiones (16-dic-2026)
 
-1. **Niveles y valores**: ¿se adopta la tabla N1-N3 con esos RTO/RPO, o la empresa ya tiene su clasificación (BIA)?
-2. **Dónde se restaura**: ¿una suscripción de pruebas aparte o un grupo de recursos en la de producción? Recomendado: una suscripción aparte, sin conectividad a producción.
-3. **Identidad de las pruebas**: permisos de *Backup Operator* sobre las bóvedas y de *Contributor* solo en el destino de pruebas. ¿Quién los aprueba en la empresa?
-4. **Marcos**: ¿ISO 27001 basta, o hace falta ISO 22301, SOC 2 o una regulación local (por ejemplo, del sector financiero)?
-5. **Retención de evidencia**: ¿cuántos años, y si el auditor necesita acceso directo de solo lectura?
-6. **Comunicación a clientes**: ¿se queda en la bitácora interna, o se integra luego con la herramienta de comunicación de la empresa?
+1. **Niveles y valores**: los de **BIA de la empresa**, que existe solo como documento (igual que el BCP y el DRP técnico). La plataforma los carga por servicio y mide la brecha contra lo probado; N1 a N3 queda solo como valor por defecto.
+2. **Dónde se restaura**: en una **suscripción de pruebas o un grupo de recursos de pruebas**; la plataforma acepta las dos (`dr_test_destination`), sin restaurar nunca sobre producción.
+3. **Quién aprueba**: el **líder DevOps o el administrador cloud** aprueba los permisos de la identidad de pruebas y cada prueba automática. En la plataforma, un grupo `aprobadores-dr`.
+4. **Marcos**: **ISO 27001** como base, con **énfasis en ISO 22301 y SOC 2**, los dos como marcos propios en *Cumplimiento*.
+5. **Retención de evidencia**: **2 años** por defecto y **10 años** para servicios del sector salud. **Ni auditores ni clientes tienen acceso directo**: solo exportaciones.
+6. **Comunicación a clientes**: la empresa no tiene una herramienta dedicada. Queda en la **bitácora interna**, con exportación, y un **agente genera el informe** cuando el cliente lo pide.
 
 ## Fuera de alcance
 
