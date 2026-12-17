@@ -80,11 +80,18 @@ def recolectar(ctx: Contexto, session: Session) -> Resultado:
     externas = dict(resultado.reglas_externas)
     _sincronizar_reglas(session, externas)
     reglas_sin_evidencia = set(resultado.reglas_sin_evidencia)
+    todos = list(resultado.hallazgos)
+    # Continuidad (fase 10.2): las reglas dr.* salen de la postura de respaldo y del BIA, no de una consulta a la nube.
+    if ctx.proveedor is not None and getattr(ctx.proveedor, "postura_respaldo", None):
+        from app.dominios.operacion import respaldo
+        dr, dr_sin_evidencia = respaldo.hallazgos(session, momento)
+        todos += dr
+        reglas_sin_evidencia |= dr_sin_evidencia
     fuentes_caidas = tuple(f"{f}:" for f in resultado.fuentes_sin_evidencia)
     desactivadas = set(ajustes.seccion("riesgo")["reglas_desactivadas"])
 
     detectados: Dict[Tuple[str, str], Hallazgo] = {}
-    for h in resultado.hallazgos:
+    for h in todos:
         if (h.rule_id in POR_ID or h.rule_id in externas) and h.rule_id not in desactivadas:
             detectados[(h.rule_id, h.resource_uid)] = h
 

@@ -107,12 +107,17 @@ function rutas(role: Role): Record<string, Handler> {
       { url: 'https://api.contoso.example/health', samples: 4032, failures: 31, availability_pct: 99.231, budget_consumed_pct: 153.8, budget_remaining_pct: -53.8, burn_1h: 33.3, burn_6h: 8.3, burning: true, met: false }] }),
     // BIA simulado (plan 16, 10.1): servicios ficticios con valores de ejemplo.
     'GET /api/operacion/continuidad': () => ({
-      summary: { services: 4, with_bia: 3, without_bia: 1, documented_only: 3, tested: 0, review_overdue: 1, health_sector: 1, by_tier: { N1: 2, N2: 1, N3: 0 }, with_notes: 1 },
+      summary: { services: 4, with_bia: 3, without_bia: 1, documented_only: 3, tested: 0, review_overdue: 1, health_sector: 1, by_tier: { N1: 2, N2: 1, N3: 0 }, with_notes: 1, backup_issues: 3, unprotected: 1 },
       items: [
-        { slug: 'pagos', name: 'Pagos', owner: 'pagos@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 60, rpo_minutes: 15, mtpd_minutes: 240, health_sector: false, depends_on: ['base-de-clientes'], bia_ref: 'BIA 2026 §3.1', drp_ref: 'DRP §5.2', reviewed_at: '2026-09-30', review_overdue: false, notes: ['Depende de Base de clientes, que recupera en 4 h: no alcanza su RTO de 1 h.'] },
+        { slug: 'pagos', name: 'Pagos', owner: 'pagos@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 60, rpo_minutes: 15, mtpd_minutes: 240, health_sector: false, depends_on: ['base-de-clientes'], bia_ref: 'BIA 2026 §3.1', drp_ref: 'DRP §5.2', reviewed_at: '2026-09-30', review_overdue: false, notes: ['Depende de Base de clientes, que recupera en 4 h: no alcanza su RTO de 1 h.'],
+          backup: { data: 3, protected: 2, issues: 3, rpo_real_minutes: 1800, checked_at: '2026-10-10T06:00:00Z', resources: [
+            { resource_uid: 'azure:/x/vmpagos', name: 'vm-pagos-01', type: 'microsoft.compute/virtualmachines', protected: false, source: null, last_backup_at: null, last_status: null, rpo_real_minutes: null, meets_rpo: null, geo_redundant: null, issues: ['dr_sin_respaldo'] },
+            { resource_uid: 'azure:/x/sqlpagos', name: 'sqldb-pagos', type: 'microsoft.sql/servers/databases', protected: true, source: 'sql_pitr', last_backup_at: null, last_status: null, rpo_real_minutes: 10, meets_rpo: true, geo_redundant: false, issues: ['dr_sin_geo'] },
+            { resource_uid: 'azure:/x/vmbatch', name: 'vm-batch', type: 'microsoft.compute/virtualmachines', protected: true, source: 'azure_backup', last_backup_at: '2026-10-09T09:00:00Z', last_status: 'Completed', rpo_real_minutes: 1800, meets_rpo: false, geo_redundant: null, issues: ['dr_respaldo_viejo'] }] } },
         { slug: 'historia-clinica', name: 'Historia clínica', owner: 'clinica@contoso.example', status: 'documentado', tier: 'N1', rto_minutes: 120, rpo_minutes: 0, mtpd_minutes: 480, health_sector: true, depends_on: [], bia_ref: 'BIA 2026 §3.4', drp_ref: 'DRP §6', reviewed_at: '2026-09-30', review_overdue: false, notes: [] },
         { slug: 'base-de-clientes', name: 'Base de clientes', owner: null, status: 'documentado', tier: 'N2', rto_minutes: 240, rpo_minutes: 60, mtpd_minutes: null, health_sector: false, depends_on: [], bia_ref: null, drp_ref: null, reviewed_at: null, review_overdue: true, notes: [] },
-        { slug: 'intranet', name: 'Intranet', owner: 'ti@contoso.example', status: 'sin_bia' }] }),
+        { slug: 'intranet', name: 'Intranet', owner: 'ti@contoso.example', status: 'sin_bia' }],
+      vaults: [{ resource_uid: 'azure:/x/rsv', name: 'rsv-prod', type: 'microsoft.recoveryservices/vaults', immutability: 'Disabled', soft_delete: 'Enabled' }] }),
     'GET /api/activos/servicios': () => ({ items: [], suggested: [{ project: 'Tienda', cluster: null, namespace: null, resources: 6 }] }),
     'GET /api/activos/productos': () => ({ items: [] }),
     'GET /api/inicio/pendientes': () => ({ configured: true, actor: 'ana@contoso.example', items: [

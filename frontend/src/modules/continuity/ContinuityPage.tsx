@@ -9,10 +9,16 @@ type Estado = 'sin_bia' | 'documentado' | 'probado';
 interface Item {
   slug: string; name: string; owner: string | null; status: Estado; tier?: string; rto_minutes?: number; rpo_minutes?: number;
   mtpd_minutes?: number | null; health_sector?: boolean; depends_on?: string[]; bia_ref?: string | null; drp_ref?: string | null;
-  reviewed_at?: string | null; review_overdue?: boolean; notes?: string[];
+  reviewed_at?: string | null; review_overdue?: boolean; notes?: string[]; backup?: Respaldo | null;
 }
+interface RecursoRespaldo {
+  resource_uid: string; name: string | null; type: string; protected: boolean | null; source: string | null; last_backup_at: string | null;
+  last_status: string | null; rpo_real_minutes: number | null; meets_rpo: boolean | null; geo_redundant: boolean | null; issues: string[];
+}
+interface Respaldo { resources: RecursoRespaldo[]; data: number; protected: number; rpo_real_minutes: number | null; issues: number; checked_at: string | null }
+interface Boveda { resource_uid: string; name: string | null; type: string; immutability?: string; soft_delete?: string }
 interface Resumen { services: number; with_bia: number; without_bia: number; documented_only: number; tested: number; review_overdue: number; health_sector: number }
-interface Datos { items: Item[]; summary: Resumen }
+interface Datos { items: Item[]; summary: Resumen & { backup_issues?: number; unprotected?: number }; vaults?: Boveda[] }
 interface Importacion { create: string[]; update: string[]; errors: { row: number; service: string | null; error: string }[]; applied: boolean }
 
 const ESTADO: Record<Estado, { label: string; dot: string }> = {
@@ -20,6 +26,41 @@ const ESTADO: Record<Estado, { label: string; dot: string }> = {
   documentado: { label: 'Documentado, no probado', dot: 'dot-warning' },
   probado: { label: 'Probado con evidencia', dot: 'dot-good' },
 };
+
+const FUENTE: Record<string, string> = {
+  azure_backup: 'Azure Backup', sql_pitr: 'Restauración a un punto (SQL)', cosmos_continuous: 'Cosmos DB continuo', cosmos_periodic: 'Cosmos DB periódico',
+  flexible: 'Respaldo automático del servidor',
+};
+const PROBLEMA: Record<string, string> = { dr_sin_respaldo: 'Sin respaldo', dr_respaldo_viejo: 'Respaldo más viejo que el RPO', dr_sin_geo: 'Sin copia en otra región' };
+const motivos = (v: Boveda) => [v.immutability === 'Disabled' && 'sin inmutabilidad',
+  !['enabled', 'alwayson'].includes((v.soft_delete ?? '').toLowerCase()) && 'sin borrado suave'].filter(Boolean) as string[];
+const tipoCorto = (t: string) => t.split('/').pop() ?? t;
+const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+
+function DetalleRespaldo({ item, onCerrar }: { item: Item; onCerrar: () => void }) {
+  const b = item.backup!;
+  return (
+    <Modal title={`Respaldo de ${item.name}`} subtitle={`RPO objetivo ${tiempo(item.rpo_minutes)} (${item.tier}). Leído de Azure el ${fecha(b.checked_at)}.`} onClose={onCerrar}>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Recurso</th><th>Protección</th><th>Último respaldo</th><th className="num">RPO real</th><th>Otra región</th><th>Problemas</th></tr></thead>
+          <tbody>
+            {b.resources.map((r) => (
+              <tr key={r.resource_uid}>
+                <td>{r.name}<span className="sub">{tipoCorto(r.type)}</span></td>
+                <td>{r.protected ? FUENTE[r.source ?? ''] ?? r.source : <span className="badge"><span className="dot dot-critical" aria-hidden="true" />Sin respaldo</span>}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{r.source === 'azure_backup' ? fecha(r.last_backup_at) : r.protected ? 'Continuo' : '—'}{r.last_status && r.last_status !== 'Completed' && <span className="sub">{r.last_status}</span>}</td>
+                <td className="num" style={{ whiteSpace: 'nowrap' }}>{tiempo(r.rpo_real_minutes)}{r.meets_rpo === false && <span className="sub">supera el objetivo</span>}</td>
+                <td>{r.geo_redundant == null ? '—' : r.geo_redundant ? 'Sí' : 'No'}</td>
+                <td>{r.issues.length ? r.issues.map((i) => PROBLEMA[i] ?? i).join(' · ') : <span className="secondary">Ninguno</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+}
 
 const EJEMPLO = 'Servicio;Proyecto;Nivel;RTO;RPO;MTPD;Salud;Depende de;Ref BIA;Ref DRP;Revisado\nPagos;pagos;N1;1h;15m;4h;no;Base de clientes;BIA §3.1;DRP §5.2;2026-11-30';
 
@@ -143,6 +184,7 @@ export function ContinuityPage() {
   const [editando, setEditando] = useState<Item | null>(null);
   const [importando, setImportando] = useState(false);
   const [quitando, setQuitando] = useState<string | null>(null);
+  const [viendo, setViendo] = useState<Item | null>(null);
   const quitar = async (slug: string) => {
     try {
       await del(`/api/operacion/continuidad/${slug}`);
@@ -165,8 +207,14 @@ export function ContinuityPage() {
             <StatTile label="Servicios con BIA" value={`${r.with_bia} de ${r.services}`} meta={r.without_bia ? `${r.without_bia} sin BIA` : 'Todos'} />
             <StatTile label="Documentado, no probado" value={r.documented_only} meta="Objetivo sin evidencia" />
             <StatTile label="Probado con evidencia" value={r.tested} meta="Llega con las pruebas (10.4)" />
-            <StatTile label="BIA por revisar" value={r.review_overdue} meta="Sin revisión en el último año" />
+            <StatTile label="Recursos sin respaldo" value={r.unprotected ?? 0} meta={`${r.backup_issues ?? 0} problemas de respaldo en servicios con BIA`} />
           </div>
+          {(data.vaults ?? []).some((v) => motivos(v).length > 0) && (
+            <Notice tone="warning">
+              Bóvedas sin protección contra borrado: {(data.vaults ?? []).filter((v) => motivos(v).length > 0).map((v) => `${v.name} (${motivos(v).join(', ')})`).join(' · ')}.
+              Un atacante con acceso podría borrar los respaldos.
+            </Notice>
+          )}
           {data.items.length === 0 ? <Card><Empty title="El catálogo está vacío">Registra los servicios en Activos → Servicios o importa el BIA: crea los que falten.</Empty></Card> : (
             <Card flush>
               <div className="table-wrap">
@@ -184,7 +232,11 @@ export function ContinuityPage() {
                         <td className="num" style={{ whiteSpace: 'nowrap' }}>{tiempo(i.rto_minutes)}</td>
                         <td className="num" style={{ whiteSpace: 'nowrap' }}>{tiempo(i.rpo_minutes)}</td>
                         <td className="num" style={{ whiteSpace: 'nowrap' }}>{tiempo(i.mtpd_minutes)}</td>
-                        <td className="secondary" style={{ whiteSpace: 'nowrap' }}>{i.status === 'sin_bia' ? '—' : 'Sin verificar'}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{i.status === 'sin_bia' ? '—' : !i.backup ? <span className="secondary">Sin verificar</span> : (
+                          <button className="btn btn-ghost btn-sm" aria-label={`Respaldo de ${i.name}`} onClick={() => setViendo(i)}>
+                            <span className={`dot ${i.backup.issues ? 'dot-warning' : 'dot-good'}`} aria-hidden="true" />{i.backup.protected} de {i.backup.data} protegidos
+                          </button>
+                        )}{i.backup?.issues ? <span className="sub">{i.backup.issues} {i.backup.issues === 1 ? 'problema' : 'problemas'}</span> : null}</td>
                         <td className="secondary">{i.status === 'sin_bia' ? '—' : 'Nunca'}</td>
                         <td>
                           <span className="badge"><span className={`dot ${ESTADO[i.status].dot}`} aria-hidden="true" />{ESTADO[i.status].label}</span>
@@ -208,6 +260,7 @@ export function ContinuityPage() {
         </div>
       )}
       {editando && <Editar item={editando} onCerrar={() => setEditando(null)} onListo={() => { setEditando(null); toast('BIA guardado'); reload(); }} />}
+      {viendo && <DetalleRespaldo item={viendo} onCerrar={() => setViendo(null)} />}
       {importando && <Importar onCerrar={() => setImportando(false)} onListo={() => { setImportando(false); toast('BIA importado'); reload(); }} />}
     </>
   );

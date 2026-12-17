@@ -9,7 +9,7 @@ Un Container Apps Job corre una vez al día (`collector_cron`, por defecto 06:00
 ```mermaid
 flowchart LR
     subgraph L[1 · Leer y guardar]
-      INV[inventory<br/>inventory_aws<br/>inventory_kubernetes] --> DR[drift] --> CLS[classification<br/>ISO] --> CST[costs<br/>costs_aws] --> FND[findings<br/>findings_aws<br/>findings_kubernetes] --> KPI[kpis]
+      INV[inventory<br/>inventory_aws<br/>inventory_kubernetes] --> DR[drift] --> CLS[classification<br/>ISO] --> CST[costs<br/>costs_aws] --> RSP[respaldo] --> FND[findings<br/>findings_aws<br/>findings_kubernetes] --> KPI[kpis]
     end
     subgraph P[2 · Preparar el panel]
       CC[costcache<br/>costos en vivo] --> RM[readmodel<br/>vistas por defecto]
@@ -25,6 +25,7 @@ flowchart LR
 ```
 
 - Los pasos `*_aws` solo corren si la federación con AWS está configurada; los `*_kubernetes`, si hay clústeres con agente.
+- `respaldo` lee de Resource Graph la protección de cada recurso de datos (Azure Backup, PITR de SQL, Cosmos DB, servidores flexibles, replicación de Storage) y la inmutabilidad de las bóvedas; `findings` abre con eso y el BIA de cada servicio las reglas `dr.*` ([Continuidad](modules/continuity.md)).
 - `stacks` verifica las solicitudes fusionadas: las marca activas cuando sus recursos aparecen con el tag `StackRequest` (o incompletas a las 48 h), las suma al catálogo, registra el costo real a los 30 días, retira las dadas de baja, abre la baja de los stacks efímeros vencidos y avisa de las excepciones que vencen.
 - Un paso termina `ok`, `parcial` (parte del alcance no respondió; lo leído vale) o `error`. Administración muestra el último estado de cada uno.
 - Reejecutar a mano: `az containerapp job start` sobre el job, o solo algunos pasos con `python -m app.collectors.run --only costs,findings`.

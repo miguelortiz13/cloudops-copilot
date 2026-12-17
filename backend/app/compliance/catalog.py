@@ -107,12 +107,14 @@ _CONTROLES: List[Control] = [
     Control(ISO, "A.5.14", "Transferencia de información"),
     Control(ISO, "A.5.15", "Control de acceso"),
     Control(ISO, "A.5.17", "Información de autenticación"),
+    Control(ISO, "A.5.30", "Preparación de las TIC para la continuidad del negocio"),
     Control(ISO, "A.8.2", "Derechos de acceso privilegiado"),
     Control(ISO, "A.8.3", "Restricción del acceso a la información"),
     Control(ISO, "A.8.6", "Gestión de la capacidad"),
     Control(ISO, "A.8.8", "Gestión de vulnerabilidades técnicas"),
     Control(ISO, "A.8.9", "Gestión de la configuración"),
     Control(ISO, "A.8.12", "Prevención de fuga de datos"),
+    Control(ISO, "A.8.13", "Copias de seguridad de la información"),
     Control(ISO, "A.8.14", "Redundancia de las instalaciones de procesamiento de información"),
     Control(ISO, "A.8.16", "Actividades de monitoreo"),
     Control(ISO, "A.8.20", "Seguridad de las redes"),
@@ -347,6 +349,42 @@ REGLAS: Dict[str, Regla] = {
         {CIS_K8S: (("5.4.1", "parcial"),), ISO: (("A.5.17", "directa"), ("A.8.12", "parcial"))},
         ("https://kubernetes.io/docs/concepts/configuration/secret/",), "kubernetes",
     ),
+    # Continuidad (fase 10.2, plan 16): las evalúa el paso `respaldo` con el BIA de cada servicio (app/dominios/operacion/respaldo.py).
+    "dr_sin_respaldo": Regla(
+        "dr.backup.not-configured", "continuity", "Recurso de datos de un servicio crítico sin respaldo", "alta",
+        "Protegerlo con Azure Backup (o la protección nativa del servicio) con una política que cumpla el RPO del BIA.",
+        "Si el recurso se pierde o se corrompe no hay de dónde restaurarlo: el RTO y el RPO del BIA no se pueden cumplir.",
+        "VM o cuenta de almacenamiento de un servicio N1 o N2 sin elemento protegido en una bóveda de Azure Backup. Azure SQL, "
+        "Cosmos DB y los servidores flexibles tienen respaldo nativo y no entran.",
+        {ISO: (("A.8.13", "directa"), ("A.5.30", "parcial"))},
+        ("https://learn.microsoft.com/azure/backup/backup-overview",),
+    ),
+    "dr_respaldo_viejo": Regla(
+        "dr.backup.stale", "continuity", "Último respaldo más viejo que el RPO del servicio", "alta",
+        "Revisar el último trabajo de respaldo y la política: la frecuencia tiene que ser menor que el RPO del BIA.",
+        "Restaurar hoy perdería más datos de los que el negocio dijo tolerar.",
+        "Elemento de Azure Backup de un servicio con BIA cuyo último respaldo exitoso es más viejo que el RPO del servicio "
+        "(con 1 hora de margen para la duración del trabajo), o cuyo último trabajo falló.",
+        {ISO: (("A.8.13", "directa"), ("A.5.30", "parcial"))},
+        ("https://learn.microsoft.com/azure/backup/backup-azure-monitoring-built-in-monitor",),
+    ),
+    "dr_sin_geo": Regla(
+        "dr.no-geo-redundancy", "continuity", "Recurso de un servicio N1 sin redundancia geográfica", "media",
+        "Usar respaldo con redundancia geográfica (GRS o GZRS), una réplica o un grupo de failover en otra región.",
+        "Si cae la región, el servicio más crítico no tiene copia fuera de ella.",
+        "Base de Azure SQL con respaldo local o de zona, Cosmos DB en una sola región, servidor flexible sin respaldo "
+        "geo-redundante o cuenta de almacenamiento LRS o ZRS, de un servicio N1.",
+        {ISO: (("A.8.14", "directa"), ("A.5.30", "parcial"))},
+        ("https://learn.microsoft.com/azure/reliability/cross-region-replication-azure",),
+    ),
+    "dr_boveda": Regla(
+        "dr.vault.not-immutable", "continuity", "Bóveda de respaldo sin inmutabilidad o sin borrado suave", "alta",
+        "Activar el borrado suave y la inmutabilidad de la bóveda (bloquearla cuando la política esté probada).",
+        "Quien obtenga acceso (un ransomware, una cuenta comprometida) puede borrar los respaldos antes de atacar los datos.",
+        "Bóveda de Recovery Services o de Backup con la inmutabilidad deshabilitada o el borrado suave apagado.",
+        {ISO: (("A.8.13", "parcial"),)},
+        ("https://learn.microsoft.com/azure/backup/backup-azure-immutable-vault-concept",),
+    ),
     "k8s_pdb": Regla(
         "k8s.workload.no-pdb", "reliability", "Carga con varias réplicas sin PodDisruptionBudget", "media",
         "Crear un PodDisruptionBudget que elija sus pods (minAvailable o maxUnavailable).",
@@ -377,7 +415,8 @@ CONSULTA_DE_TIPO = {"nsg": "nsgs", "storage": "storage", "keyvault": "keyvaults"
                     # Kubernetes: todas salen de la foto del agente (app/providers/kubernetes).
                     "k8s_privileged": "foto", "k8s_host_ns": "foto", "k8s_host_path": "foto", "k8s_escalation": "foto",
                     "k8s_root": "foto", "k8s_limits": "foto", "k8s_latest": "foto", "k8s_version": "foto",
-                    "k8s_probes": "foto", "k8s_secret_env": "foto", "k8s_pdb": "foto", "k8s_hpa": "foto"}
+                    "k8s_probes": "foto", "k8s_secret_env": "foto", "k8s_pdb": "foto", "k8s_hpa": "foto",
+                    "dr_sin_respaldo": "respaldo", "dr_respaldo_viejo": "respaldo", "dr_sin_geo": "respaldo", "dr_boveda": "respaldo"}
 
 POR_ID: Dict[str, Regla] = {r.id: r for r in REGLAS.values()}
 

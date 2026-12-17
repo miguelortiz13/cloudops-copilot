@@ -30,6 +30,25 @@ La pantalla avisa cuando un servicio depende de otro **más lento** que su propi
 - Un servicio que no está en el catálogo se crea si su fila trae el proyecto (tag `Project`).
 - Cada cambio queda en *Plataforma → Auditoría* (`continuidad.bia`, `continuidad.importar`).
 
+## Postura de respaldo (10.2)
+
+El paso diario `respaldo` lee de Resource Graph, en dos consultas para todas las suscripciones y solo con permiso de lectura:
+
+| Recurso | Qué cuenta como protegido | Otra región |
+|---|---|---|
+| VM | Elemento protegido en una bóveda de Recovery Services (no detenido) | — |
+| Cuenta de almacenamiento | Elemento en una bóveda (Recovery Services o Backup) | Replicación GRS, RA-GRS, GZRS o RA-GZRS |
+| Base de Azure SQL | Siempre: restauración a un punto, RPO de 10 min | Redundancia del respaldo `Geo` o `GeoZone` |
+| Cosmos DB | Siempre: modo continuo o periódico (RPO = su intervalo) | Más de una región |
+| PostgreSQL y MySQL flexibles | Siempre: respaldo automático (se guarda su retención) | Respaldo geo-redundante |
+| Bóvedas | — | Se guardan su inmutabilidad y su borrado suave |
+
+Con el BIA de cada servicio (un recurso es del servicio como en el catálogo: tag `Project`, producto o tag `Service`; si es de varios, manda el más exigente) salen las reglas `dr.*` en *Riesgo → Hallazgos*, con el mismo ciclo de vida que las demás ([reglas](compliance.md#reglas-de-continuidad)). En *Continuidad*, la columna *Respaldo* muestra cuántos recursos de datos del servicio están protegidos, y su detalle, por recurso: la protección, el último respaldo, el **RPO real** contra el objetivo y si hay copia en otra región. Las bóvedas sin inmutabilidad o sin borrado suave aparecen arriba.
+
+**RPO real**: el que da la protección (10 min en SQL, el intervalo de Cosmos DB periódico) o, con respaldos por instantánea, la edad del último respaldo exitoso.
+
+Pendiente: la retención contra la política (`dr.backup.retention-below-policy`) llega con las políticas de retención por nivel; las reglas de pruebas (`dr.test.*`), con 10.4.
+
 ## Estados de un servicio
 
 | Estado | Significa | Cuándo cambia |
@@ -38,4 +57,4 @@ La pantalla avisa cuando un servicio depende de otro **más lento** que su propi
 | Documentado, no probado | Tiene objetivos, pero nada los demuestra | Con su primera prueba de restauración exitosa (10.4) |
 | Probado con evidencia | Una prueba reciente alcanzó su RTO y RPO | — |
 
-Las columnas *Respaldo* y *Última prueba* se llenan con la postura de respaldo (10.2) y las pruebas (10.4).
+La columna *Última prueba* se llena con las pruebas de restauración (10.4).
