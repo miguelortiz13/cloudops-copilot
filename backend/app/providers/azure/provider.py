@@ -230,6 +230,15 @@ class AzureProvider:
         return ResultadoSeguridad(list(hallazgos.values()), sin_evidencia, reglas_externas=externos.reglas,
                                   fuentes_sin_evidencia=frozenset(externos.fuentes_sin_evidencia))
 
+    def postura_respaldo(self, cuentas: Sequence[str]) -> List[Dict[str, Any]]:
+        """Recursos de datos y bóvedas con su protección (fase 10.2). Lanza si Resource Graph no responde."""
+        from app.providers.azure import respaldo
+
+        subs = [suscripcion_de(c) for c in cuentas]
+        azure = self._inventory.azure
+        filas = respaldo.leer(lambda kql: azure.query_azure_resource_graph(kql, bypass_cache=True, subscriptions=subs, raise_errors=True))
+        return [{**f, "resource_uid": resource_uid(f["resource_id"]), "account_uid": account_uid(f["subscription"])} for f in filas]
+
     def _externos(self, subs: List[str]):
         """Defender for Cloud y Azure Policy desde Resource Graph (plan 15, A4)."""
         from app.providers.azure import externos

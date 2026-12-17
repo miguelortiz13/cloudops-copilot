@@ -215,8 +215,12 @@ def _legible(m: int) -> str:
 
 
 def estado() -> Dict[str, Any]:
-    hoy = date.today()
+    from app.dominios.operacion import respaldo
+
+    hoy, momento = date.today(), datetime.now(timezone.utc)
     with db.session_scope() as s:
+        copias = respaldo.por_servicio(s, momento)
+        bovedas = respaldo.bovedas(s)
         servicios = list(s.scalars(select(Service).order_by(Service.name)))
         bia = {c.service_id: c for c in s.scalars(select(ServiceContinuity))}
         por_slug = {sv.slug: (sv, bia.get(sv.id)) for sv in servicios}
@@ -233,7 +237,7 @@ def estado() -> Dict[str, Any]:
                 "tier": c.tier, "rto_minutes": c.rto_minutes, "rpo_minutes": c.rpo_minutes, "mtpd_minutes": c.mtpd_minutes,
                 "health_sector": c.health_sector, "depends_on": c.depends_on or [], "bia_ref": c.bia_ref, "drp_ref": c.drp_ref,
                 "reviewed_at": c.reviewed_at.isoformat() if c.reviewed_at else None, "review_overdue": vencida,
-                "backup": None, "last_test": None, "notes": _observaciones(c, por_slug),
+                "backup": copias.get(sv.id), "last_test": None, "notes": _observaciones(c, por_slug),
                 "updated_by": c.updated_by, "updated_at": c.updated_at.isoformat(),
             })
     con_bia = [i for i in items if i["status"] != "sin_bia"]
@@ -249,5 +253,8 @@ def estado() -> Dict[str, Any]:
             "review_overdue": sum(1 for i in con_bia if i["review_overdue"]),
             "health_sector": sum(1 for i in con_bia if i["health_sector"]),
             "with_notes": sum(1 for i in con_bia if i["notes"]),
+            "backup_issues": sum((i["backup"] or {}).get("issues", 0) for i in con_bia),
+            "unprotected": sum((i["backup"] or {}).get("data", 0) - (i["backup"] or {}).get("protected", 0) for i in con_bia),
         },
+        "vaults": bovedas,
     }

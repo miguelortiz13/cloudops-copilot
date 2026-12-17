@@ -444,6 +444,31 @@ class ServiceContinuity(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class BackupPosture(Base):
+    """
+    Postura de respaldo de cada recurso de datos y de cada bóveda (fase 10.2, plan 16), de la última corrida del paso
+    `respaldo`. Se reemplaza entera en cada corrida: la historia está en los hallazgos `dr.*` que abre.
+    """
+
+    __tablename__ = "backup_posture"
+
+    resource_uid: Mapped[str] = mapped_column(String(450), primary_key=True)
+    account_uid: Mapped[str] = mapped_column(String(200), index=True)
+    name: Mapped[Optional[str]] = mapped_column(Unicode(200))
+    native_type: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(8))  # data | vault
+    protected: Mapped[Optional[bool]]
+    source: Mapped[Optional[str]] = mapped_column(String(40))  # azure_backup | sql_pitr | cosmos_continuous | ...
+    last_backup_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[Optional[str]] = mapped_column(String(40))
+    rpo_minutes: Mapped[Optional[int]]  # RPO real que da la protección, si se conoce
+    geo_redundant: Mapped[Optional[bool]]
+    vault: Mapped[Optional[str]] = mapped_column(String(450))
+    policy: Mapped[Optional[str]] = mapped_column(Unicode(200))
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AccessGrant(Base):
     """Acceso temporal (fase 8.4, plan 13): un perfil extra por horas, que pide una persona y aprueba otra."""
 

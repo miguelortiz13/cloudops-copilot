@@ -43,6 +43,17 @@ Las evalúa `app/providers/aws/seguridad.py` con llamadas de lectura gratuitas (
 
 Cada regla pertenece a un proveedor (`Regla.proveedor`): su evidencia es la de la última ejecución de su recolector. Si AWS no está conectado, sus reglas no rebajan los controles ISO que comparten con Azure y el marco CIS AWS no se muestra. Las cuentas miembro se evalúan asumiendo su rol de lectura (`AWS_MEMBER_ROLE_NAME`, desplegado por StackSet); una cuenta sin ese rol deja las reglas sin evidencia.
 
+### Reglas de continuidad
+
+Las evalúa el paso `findings` con la postura que deja el paso `respaldo` y el BIA de cada servicio ([Continuidad](continuity.md)). Si el paso `respaldo` falló o su postura tiene más de 36 horas, quedan sin evidencia y nada se da por resuelto.
+
+| Regla | ISO 27001:2022 |
+|---|---|
+| `dr.backup.not-configured` — VM o cuenta de almacenamiento de un servicio N1 (alta) o N2 (media) sin elemento de Azure Backup | A.8.13, A.5.30\* |
+| `dr.backup.stale` — último respaldo más viejo que el RPO del servicio (más 1 h) o último trabajo fallido (alta) | A.8.13, A.5.30\* |
+| `dr.no-geo-redundancy` — recurso de un servicio N1 sin copia en otra región (media) | A.8.14, A.5.30\* |
+| `dr.vault.not-immutable` — bóveda sin inmutabilidad o sin borrado suave (alta) | A.8.13\* |
+
 ### Reglas de Kubernetes (CIS Kubernetes Benchmark 1.9.0)
 
 Las evalúa el paso `findings_kubernetes` del job diario sobre la foto que envía el agente de cada clúster ([Kubernetes](kubernetes-sre.md#hallazgos-de-seguridad)). Cada hallazgo es de una carga (Deployment, StatefulSet o DaemonSet).

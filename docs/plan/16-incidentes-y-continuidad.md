@@ -1,6 +1,6 @@
 # 16. Fase 10 · Incidentes de servicio y continuidad (recuperación ante desastres)
 
-> Estado: **en curso** (16-dic-2026). Hecho: 10.1 (BIA por servicio e importación; [módulo](../modules/continuity.md)). Se empieza por la recuperación ante desastres (10.1 a 10.6) porque es lo que hoy no existe en la práctica.
+> Estado: **en curso** (16-dic-2026). Hecho: 10.1 (BIA por servicio e importación) y 10.2 (postura de respaldo y reglas `dr.*`); ver el [módulo](../modules/continuity.md). Se empieza por la recuperación ante desastres (10.1 a 10.6) porque es lo que hoy no existe en la práctica.
 
 **Punto de partida de la empresa.** Hay un análisis de impacto al negocio (BIA), un plan de continuidad (BCP) y un plan técnico de recuperación (DRP), pero **solo como documentación**: nada se ha probado, ejecutado ni respaldado con evidencia. El trabajo del módulo no es reescribir esos documentos sino **volverlos operables**: cada valor del BIA se convierte en un objetivo medido, cada procedimiento del DRP en una prueba ejecutada, y cada prueba en evidencia que se puede mostrar.
 

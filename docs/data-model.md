@@ -35,6 +35,7 @@ erDiagram
 | `saving_actions` | Ahorro marcado como aplicado; se verifica solo cuando el recurso desaparece del inventario | `resource_uid` |
 | `control_exceptions` | Excepción de un control CIS o ISO con justificación y vencimiento (máx. 1 año) | marco + control |
 | `services` | Catálogo de servicios: dueño, repo, runbook, chequeo y cómo se reconoce lo suyo (tag `Project`, producto, clúster y namespace) | `slug` |
+| `backup_posture` | Postura de respaldo de cada recurso de datos y bóveda (última corrida del paso `respaldo`): protegido, fuente, último respaldo, RPO real, redundancia geográfica, bóveda y política | `resource_uid` |
 | `service_continuity` | BIA de cada servicio: nivel, RTO, RPO y MTPD en minutos, sector salud, dependencias, referencias al BIA y al DRP, fecha de revisión | `service_id` → `services` (se borra con el servicio) |
 | `golden_path_requests` | Solicitud de infraestructura (complemento, especial, stack, cambio o baja): manifiesto, costo, estado, PR y su check, vencimiento de la especial, verificación y costo real | `parent_id` → la solicitud del stack que cambia o da de baja |
 | `golden_path_events` | Línea de tiempo de una solicitud: cada cambio de estado y comentario | `request_id` → `golden_path_requests` |

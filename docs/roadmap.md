@@ -71,7 +71,7 @@ Medido en Log Analytics (30 días): el chat tarda de 8 a 20 s, hace de 5 a 8 lla
 
 | Tarea | Qué entrega | Estado |
 |---|---|---|
-| **Incidentes de servicio y continuidad (DR)** | [Plan 16](plan/16-incidentes-y-continuidad.md): incidentes de serverless, bases de datos y servicios críticos con impacto en el cliente; pruebas de restauración, bitácora, evidencia inmutable y paquete para el auditor | En curso: 10.1 hecha (BIA por servicio); sigue 10.2 (postura de respaldo) |
+| **Incidentes de servicio y continuidad (DR)** | [Plan 16](plan/16-incidentes-y-continuidad.md): incidentes de serverless, bases de datos y servicios críticos con impacto en el cliente; pruebas de restauración, bitácora, evidencia inmutable y paquete para el auditor | En curso: 10.1 y 10.2 hechas (BIA y postura de respaldo); sigue 10.3 (bóveda de evidencia) |
 | Métricas DORA | Frecuencia de despliegue, lead time, tasa de fallo de cambios y MTTR por equipo y servicio, desde despliegues, PRs e incidentes | Sin empezar |
 | PR de remediación desde un hallazgo | El hallazgo abre un PR con el bloque `import` o la corrección en Terraform, con la GitHub App | Sin empezar |
 | Autoservicio que dispara workflows | Desplegar, crear un servicio o pedir acceso desde un formulario con aprobación | Sin empezar |

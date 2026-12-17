@@ -38,6 +38,21 @@ describe('Operación → Continuidad', () => {
     expect(screen.getByText('Nunca')).toBeInTheDocument();
   });
 
+  it('muestra la postura de respaldo de un servicio y las bóvedas sin protección', async () => {
+    const backup = { data: 2, protected: 1, issues: 2, rpo_real_minutes: 1800, checked_at: '2026-10-10T06:00:00Z', resources: [
+      { resource_uid: 'a', name: 'vm-pagos', type: 'microsoft.compute/virtualmachines', protected: false, source: null, last_backup_at: null, last_status: null, rpo_real_minutes: null, meets_rpo: null, geo_redundant: null, issues: ['dr_sin_respaldo'] },
+      { resource_uid: 'b', name: 'vm-batch', type: 'microsoft.compute/virtualmachines', protected: true, source: 'azure_backup', last_backup_at: '2026-10-09T09:00:00Z', last_status: 'Failed', rpo_real_minutes: 1800, meets_rpo: false, geo_redundant: null, issues: ['dr_respaldo_viejo'] }] };
+    api.get.mockResolvedValue({ ...DATOS, items: [{ ...DATOS.items[0], backup }, DATOS.items[1]],
+      vaults: [{ resource_uid: 'v', name: 'rsv-prod', type: 'x', immutability: 'Disabled', soft_delete: 'Enabled' }] });
+    renderWithApp(<ContinuityPage />);
+    expect(await screen.findByText(/rsv-prod \(sin inmutabilidad\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Respaldo de Pagos' }));
+    expect(screen.getByText('Sin respaldo', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.getByText('Respaldo más viejo que el RPO')).toBeInTheDocument();
+    expect(screen.getByText('supera el objetivo')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+  });
+
   it('importa con vista previa y no deja importar con errores', async () => {
     api.get.mockResolvedValue(DATOS);
     api.post.mockResolvedValueOnce({ create: [], update: ['pagos'], errors: [{ row: 3, service: 'Nuevo', error: 'No está en el catálogo: agrega su proyecto' }], applied: false });
