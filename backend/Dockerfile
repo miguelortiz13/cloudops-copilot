@@ -11,6 +11,8 @@ WORKDIR /srv
 # Librerias del sistema que necesita mssql-python (driver de Azure SQL); el
 # driver ODBC viene dentro del paquete.
 # upgrade: parches de seguridad de Debian antes de que salga una imagen base nueva (Trivy falla con HIGH).
+# shortcut: la caché de GitHub Actions reusa esta capa y no trae parches nuevos; cambiar la fecha la rehace. Si se repite seguido, pasarla como build-arg semanal desde container-build.
+ARG PARCHES_DEBIAN=2026-12-16
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libltdl7 libkrb5-3 libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*

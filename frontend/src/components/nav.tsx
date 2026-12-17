@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Role } from '../lib/types';
 import {
   Activity, BellOff, Blocks, Gauge, BellRing, Boxes, GitCompareArrows, Layers, Megaphone, CircleDollarSign, ClipboardCheck, Container, FileCode2, FileSpreadsheet, History, LayoutGrid,
-  KeyRound, PackagePlus, Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
+  KeyRound, LifeBuoy, PackagePlus, Plug, PiggyBank, Sparkles, Radar, ScrollText, Settings2, ShieldCheck, Siren, Tags,
 } from 'lucide-react';
 
 /**
@@ -52,6 +52,7 @@ export const NAV: { group: string; id: string; items: { id: string; label: strin
       { id: 'operacion/silencios', label: 'Silencios', icon: <BellOff size={16} /> },
       { id: 'operacion/avisos', label: 'Avisos', icon: <Megaphone size={16} /> },
       { id: 'operacion/slos', label: 'SLOs', icon: <Gauge size={16} /> },
+      { id: 'operacion/continuidad', label: 'Continuidad', icon: <LifeBuoy size={16} /> },
     ],
   },
   {

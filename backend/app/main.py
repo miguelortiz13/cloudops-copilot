@@ -33,6 +33,7 @@ from app.dominios.plataforma import mcp as plataforma_mcp
 from app.dominios.inicio import api as inicio
 from app.dominios.costos import api as costos_dominio
 from app.dominios.riesgo import api as riesgo
+from app.dominios.operacion import api as operacion
 from app.services.auth import auth_middleware, startup_banner
 from app.services.bot_auth import startup_banner as bot_startup_banner
 
@@ -83,5 +84,5 @@ app.add_middleware(
 )
 
 for modulo in (k8s, finops, secops, inventory, iac, sync, teams, recommendations, chat, admin, history, compliance, me,
-               incidents, settings, activos, riesgo, costos_dominio, plataforma_ia, plataforma_mcp, plataforma_accesos, plataforma_revision, inicio, legacy):
+               incidents, settings, activos, riesgo, costos_dominio, plataforma_ia, plataforma_mcp, plataforma_accesos, plataforma_revision, inicio, operacion, legacy):
     app.include_router(modulo.router)

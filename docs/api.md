@@ -176,6 +176,10 @@ Ver [golden paths](modules/golden-paths.md). Cada solicitud aprobada abre un PR 
 | `GET` | `/api/notifications` | Lo que publicó el motor de avisos (general y por área) en los últimos días y qué decidió |
 | `GET` | `/api/checks` | Chequeos de URLs con su última respuesta (los corre k8s-watch cada 10 minutos) |
 | `GET` | `/api/operacion/slos` | SLO por URL: disponibilidad, presupuesto de error y su quema |
+| `GET` | `/api/operacion/continuidad` | Cada servicio con su BIA (nivel, RTO, RPO, MTPD) y su estado: sin BIA, documentado o probado |
+| `PUT` | `/api/operacion/continuidad/{slug}` | Carga o cambia el BIA de un servicio (operador) |
+| `DELETE` | `/api/operacion/continuidad/{slug}` | Quita el BIA de un servicio; el servicio sigue en el catálogo (operador) |
+| `POST` | `/api/operacion/continuidad/importar` | Importa el BIA por filas; sin `apply`, vista previa; con un error no guarda nada (operador) |
 
 ## Plataforma
 

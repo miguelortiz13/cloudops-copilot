@@ -1,0 +1,7 @@
+Servicio;Proyecto;Nivel;RTO;RPO;MTPD;Salud;Depende de;Ref BIA;Ref DRP;Revisado;Dueño
+Pagos;pagos;N1;1h;15m;4h;no;Base de clientes;BIA 2026 §3.1;DRP §5.2;2026-11-30;pagos@contoso.example
+Historia clínica;historia-clinica;N1;2h;0;8h;sí;Base de clientes;BIA 2026 §3.4;DRP §6;2026-11-30;clinica@contoso.example
+Base de clientes;clientes;N1;1h;15m;4h;sí;;BIA 2026 §3.2;DRP §5.1;2026-11-30;datos@contoso.example
+Portal de clientes;portal;N2;4h;1h;24h;no;Pagos, Base de clientes;BIA 2026 §4.1;DRP §7;2026-11-30;web@contoso.example
+Facturación;facturacion;N2;4h;1h;2d;no;Base de clientes;BIA 2026 §4.2;DRP §8;2026-11-30;finanzas@contoso.example
+Intranet;intranet;N3;1d;1d;5d;no;;BIA 2026 §5.1;DRP §9;2025-10-15;ti@contoso.example
