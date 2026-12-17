@@ -13,6 +13,9 @@ export default defineConfig({
     // prueba pase en una máquina y falle en otra.
     env: { TZ: 'America/Bogota' },
     restoreMocks: true,
+    // Por encima de asyncUtilTimeout (10 s, src/test/setup.ts): en un runner lento, con los 32 archivos en paralelo,
+    // repintar 50 filas en jsdom pasó de 5 s; una prueba con varias esperas necesita margen sobre cada una.
+    testTimeout: 20_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
