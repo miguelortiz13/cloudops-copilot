@@ -259,7 +259,7 @@ module "api" {
 module "web" {
   # Con red privada el panel es un contenedor detrás de Front Door (privado.tf): el Static Web App no se crea.
   count  = local.privado ? 0 : 1
-  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/static-web-app?ref=v0.4.0"
+  source = "git::https://github.com/miguelortiz13/terraform-modules-iac.git//modules/azure/static-web-app?ref=v0.6.1"
 
   name                = "stapp-${local.base}"
   resource_group_name = module.rg.name
